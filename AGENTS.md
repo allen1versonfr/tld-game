@@ -10,8 +10,9 @@
 
 - `godot/main.gd`: native scene UI, commands, construction, campaign panels, save/load.
 - `godot/simulation.gd`: authoritative deterministic game state; fictional factions, soldier pool and fronts, dollars, facilities, research, AI, diplomacy, crises, save schema/migrations.
-- `godot/world.gd`: 144×90 invisible ownership points, D.C. metro geographic extent and generalized labels/river data.
+- `godot/world.gd`: 264×168 invisible ownership points, widened D.C. metro geographic extent and generalized labels/river data.
 - `godot/strategy_map.gd`: map camera, incremental ownership texture updates, pointer and drag/drop, progress markers. `godot/terrain.gdshader` interpolates ownership changes and draws borders on the GPU.
+- `godot/sound.gd`: procedural original sound cues and persistent effects toggle.
 - `godot/building_card.gd`: draggable facility control.
 - `godot/updater.gd`, `godot/updater/install.ps1`: GitHub release update checks, verified compressed packages, Windows handoff and backup.
 - `godot/tests/smoke.gd`: simulation/UI/legacy save/update-manifest tests; `godot/tests/visual_check.gd` is an optional real-renderer screenshot/layout check. `scripts/test_windows_installer.ps1`: real Windows process replacement tests.

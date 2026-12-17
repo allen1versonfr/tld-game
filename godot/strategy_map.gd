@@ -42,7 +42,7 @@ func _ready():
  terrain.material=terrain_material;add_child(terrain)
  resized.connect(func():update_camera();queue_redraw())
 func world_size()->Vector2:
- return Vector2(sim.world.WIDTH,sim.world.HEIGHT) if sim!=null else Vector2(1080,670)
+ return Vector2(sim.world.WIDTH,sim.world.HEIGHT) if sim!=null else Vector2(1800,1140)
 func fit_scale()->float:
  var world=world_size()
  return maxf(0.1,minf(size.x/world.x,size.y/world.y)*0.99)
@@ -58,13 +58,13 @@ func fit():
  zoom_target=1.0;pan_target=Vector2.ZERO
 func focus_on(point:Vector2):
  # Fill more of the map panel while retaining the original geographical aspect.
- zoom_target=clampf(size.x/(world_size().x*fit_scale())*1.23,1.55,2.6)
+ zoom_target=clampf(size.x/(world_size().x*fit_scale())*1.65,2.4,4.0)
  var span=world_size()*fit_scale()*zoom_target
  var limit=Vector2(maxf(0,(span.x-size.x)/2),maxf(0,(span.y-size.y)/2))
  pan_target=((world_size()/2-point)*fit_scale()*zoom_target).clamp(-limit,limit)
 func zoom_by(amount:float,anchor:Vector2):
  var old=zoom_target
- zoom_target=clampf(old*amount,0.9,8.0)
+ zoom_target=clampf(old*amount,0.9,12.0)
  pan_target=clamp_pan(anchor-size/2-(anchor-size/2-pan_target)*(zoom_target/old),zoom_target)
 func update_camera():
  if terrain==null:return
@@ -211,7 +211,7 @@ func _draw():
  draw_polyline(polygon(w.river),Color("548697"),maxf(2,7.0*sc),true)
  draw_polyline(polygon(w.anacostia),Color("365e70"),maxf(3,6.0*sc),true)
  # Scale bar represents the width of the generalized geographic extent.
- var km=5.0 if zoom<2 else 2.0 if zoom<5 else 1.0
+ var km=10.0 if zoom<2 else 5.0 if zoom<4 else 2.0 if zoom<8 else 1.0
  var width_km=w.WIDTH/w.MAP_WIDTH_KM*km*sc
  var scale_origin=Vector2(maxf(12,size.x-width_km-18),size.y-22)
  draw_rect(Rect2(scale_origin-Vector2(8,17),Vector2(width_km+16,25)),Color("14252c"))
@@ -227,17 +227,17 @@ func _draw():
    var p=to_screen(sector.center)
    drawn_label_rects.append(Rect2(p-Vector2(16,16),Vector2(32,32)))
    draw_circle(p,13,Color("172d35"));draw_arc(p,13,0,TAU,30,Color("f4d093"),2,true)
-   label_at("HQ",sector.center,Color("ffe3ae"),13)
-  else:
+   label_at("HQ%d" % sim.hq_level(n),sector.center,Color("ffe3ae"),13)
+  elif zoom>=1.65:
    for i in range(c.buildings.size()):
     var pos=c.positions[i] if i<c.positions.size() else [sector.center.x,sector.center.y]
     building_marker(c.buildings[i],Vector2(pos[0],pos[1]),n)
-  if not c.job.is_empty():
+  if zoom>=1.65 and not c.job.is_empty():
    var pos=c.job.position;building_marker(c.job.kind,Vector2(pos[0],pos[1]),n,true,sim.building_progress(id,day_fraction))
   if not c.contest.is_empty():draw_circle(to_screen(sector.center),5,Color("fa6879"))
  # Faction labels are primary; prioritize the player's label and suppress
  # nearby lower-priority town labels rather than hiding the player's numbers.
- for n in range(6):
+ for n in range(sim.faction_count()):
   if sim.owned(n).size()<35:continue
   var center=sim.territory_center(n)
   # Try nearby positions for the two-line label as a single group.
@@ -251,7 +251,7 @@ func _draw():
    if not Rect2(Vector2.ZERO,size).encloses(area):continue
    if drawn_label_rects.any(func(rect):return rect.intersects(area.grow(4))):continue
    drawn_label_rects.append(area)
-   label_at(title,to_world(screen),Color("fff3dc"),17)
+   label_at(title,to_world(screen),Color(sim.factions[n].color).lightened(0.37),17)
    label_at(total,to_world(screen+Vector2(0,27)),Color("e0f6ed"),14)
    placed=true;break
   if not placed and n==0 and Rect2(Vector2.ZERO,size).has_point(to_screen(center)):
@@ -259,7 +259,7 @@ func _draw():
    var screen=(to_screen(center)+Vector2(0,-68)).clamp(Vector2(width/2+7,20),Vector2(maxf(width/2+7,size.x-width/2-7),maxf(20,size.y-50)))
    var area=Rect2(screen-Vector2(width/2+5,15),Vector2(width+10,52))
    draw_rect(area,Color("13272dcc"));drawn_label_rects.append(area)
-   label_at(title,to_world(screen),Color("fff3dc"),17)
+   label_at(title,to_world(screen),Color(sim.factions[n].color).lightened(0.37),17)
    label_at(total,to_world(screen+Vector2(0,27)),Color("e0f6ed"),14)
  if zoom<2.5:
   label_at("MARYLAND",w.geo(-76.84,39.019),Color("e5efe5"),17,true)
@@ -308,6 +308,8 @@ func _draw():
    map_hint([hint],pos,valid)
   elif not c.job.is_empty():
    map_hint([sim.BUILDINGS[c.job.kind].name+" · constructing","%d days left" % maxi(0,int(c.job.end)-sim.day)],pos)
+  elif n>=0 and sim.factions[n].hq==hovered:
+   map_hint(["Headquarters · Level %d" % sim.hq_level(n),"Provides income and recruiting bonuses"],pos)
   elif not c.buildings.is_empty() and n>=0:
    var kind=str(c.buildings[0])
    map_hint(["HQ · "+sim.BUILDINGS[kind].name if sim.factions[n].hq==hovered else sim.BUILDINGS[kind].name,sim.BUILDINGS[kind].short],pos)

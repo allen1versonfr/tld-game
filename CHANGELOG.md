@@ -1,3 +1,13 @@
+## v0.5.0 — Regional expansion & government
+
+- Map covers a wider Washington metro extent (~80.5 × 51 km), 264×168 (44,352) invisible ownership points, new town labels, expanded river context, closer HQ focus and up to 12× zoom.
+- Eight fictional regional powers (seven AI opponents), independently distinguishable faction colors and more plausible government names; a new campaign is recommended for the full roster.
+- HQ provides +$12/day, +1,000 soldier capacity and +220 soldiers/day per level. Upgrade to level 3; losing the HQ suspends benefits, and a new one can be established on settled open land.
+- Faster early-game spread, lower neutral expansion cost, continuous income and recruiting, higher starting funds/soldiers, stronger building benefits, shorter opening truce, and more proactive AI.
+- Economy & HQ panel with live daily income, recruitment and upgrade details. Scrollable faction list; original synthesized action/alert/completion cues with persistent SFX toggle.
+- Geographic migration of legacy 64×40, 96×60 and 144×90 saves; original six-power rosters remain intact in older campaigns.
+- Updated Windows installer removes its own temporary old EXE after successful verification and launch, retains rollback on failure, and preserves unrelated files. The older installer may leave a one-time backup when upgrading from v0.4.4.
+
 ## v0.4.4 — Smooth movement, larger map scale and soldier capacity
 
 - 144×90 invisible territorial resolution (12,960 points, 2.25× v0.4.3), same Washington metro geographic boundaries, more closer-zoom place labels.

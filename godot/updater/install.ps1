@@ -53,7 +53,23 @@ function Restart-Game {
   $info.WorkingDirectory=[IO.Path]::GetDirectoryName($Game)
   $info.UseShellExecute=$true
   $process=[Diagnostics.Process]::Start($info)
-  if ($process) {$process.Dispose()}
+  if (-not $process) {throw 'The new executable could not launch.'}
+  try {
+   # A game that exits immediately with an error has not launched successfully.
+   if ($process.WaitForExit(1500) -and $process.ExitCode -ne 0) {throw "The new executable exited with code $($process.ExitCode)."}
+  } finally {$process.Dispose()}
+ }
+}
+function Remove-UpdateBackups {
+ # Only remove our own precisely named backups after the replacement is verified
+ # and the new process starts. Leave all unrelated executables and saves alone.
+ $directory=[IO.Path]::GetDirectoryName($Game)
+ $prefix=[regex]::Escape([IO.Path]::GetFileName($Game))
+ $pattern='^'+$prefix+'\.previous\.\d{17}\.exe$'
+ foreach ($file in [IO.Directory]::EnumerateFiles($directory)) {
+  if ([IO.Path]::GetFileName($file) -match $pattern) {
+   try {[IO.File]::Delete($file)} catch {Write-UpdateLog ('Could not remove obsolete updater backup: '+$file)}
+  }
  }
 }
 try {
@@ -92,8 +108,11 @@ try {
  if (-not $replaced) {throw "Could not replace the executable: $lastError"}
  if (-not (Test-Digest $Game $Digest)) {throw 'Installed executable digest mismatch.'}
  Restart-Game
- Write-UpdateLog ('Update successful. Previous version: '+$backup)
  Write-State 'success'
+ if (-not $NoRestart) {
+  try {Remove-UpdateBackups} catch {Write-UpdateLog 'Could not finish old backup cleanup.'}
+ }
+ Write-UpdateLog 'Update successful; verified replacement launched.'
  try {[IO.File]::Delete($New)} catch {}
  exit 0
 } catch {

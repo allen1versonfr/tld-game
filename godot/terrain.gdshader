@@ -2,7 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 uniform sampler2D previous_map : filter_linear, repeat_disable;
 uniform float transition : hint_range(0.0, 1.0) = 1.0;
-uniform vec2 grid_size = vec2(144.0,90.0);
+uniform vec2 grid_size = vec2(264.0,168.0);
 uniform vec2 display_size = vec2(1000.0,620.0);
 
 vec3 terrain_shade(vec2 uv) {
@@ -12,9 +12,9 @@ vec3 terrain_shade(vec2 uv) {
  return vec3(a*0.014+b*0.031);
 }
 vec2 boundary_uv(vec2 uv) {
- // Narrow interpolation band in screen space, so close zoom does not smear borders.
+ // Rounded interpolation band across ownership samples softens visible stair steps while retaining clear borders.
  vec2 cell = uv * grid_size - vec2(0.5);
- vec2 band = clamp(grid_size / max(display_size, vec2(1.0))*1.2, vec2(0.025), vec2(0.45));
+ vec2 band = clamp(grid_size / max(display_size, vec2(1.0))*1.2, vec2(0.27), vec2(0.49));
  vec2 sub = smoothstep(vec2(0.5)-band,vec2(0.5)+band,fract(cell));
  return (floor(cell)+sub+vec2(0.5))/grid_size;
 }

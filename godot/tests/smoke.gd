@@ -10,7 +10,11 @@ func _initialize():
 func run():
  var sim=Sim.new()
  sim.reset("Test nation","63c9b1",1,false,12)
- check(sim.cells.size()==12960,"12960 invisible ownership points at the same map extent")
+ check(sim.cells.size()==44352,"44352 invisible ownership points at the expanded metro extent")
+ check(sim.faction_count()==8 and sim.factions.map(func(f):return f.color).size()==8,"eight powers")
+ var palette={}
+ for f in sim.factions:palette[f.color]=true
+ check(palette.size()==8,"distinct faction colors")
  check(sim.world.boundary.size()>20,"official DC polygon loaded")
  check(sim.world.sectors.filter(func(s):return s.region=="District of Columbia").size()>0,"DC sectors")
  check(sim.world.sectors.filter(func(s):return s.region=="Northern Virginia").size()>0,"Virginia sectors")
@@ -21,7 +25,7 @@ func run():
  check(sim.claim(0,next),"claim neighbor")
  check(not sim.claim(0,159),"can't claim non-neighbor")
  var before=sim.owned(0).size()
- var destination=3*sim.world.COLS+5
+ var destination=3*sim.world.COLS+10
  check(sim.begin_expansion(destination),"set automatic expansion destination")
  for step in range(25):
   sim.expansion_step(3)
@@ -87,7 +91,7 @@ func run():
  check(int(ftest.factions[0].funds)==money,"territory does not spend credits")
  var before_recall=ftest.available_troops(0)+ftest.committed(0)
  ftest.cancel_expansion()
- check(ftest.fronts.is_empty() and ftest.available_troops(0)==before_recall,"recall returns unspent troops")
+ check(ftest.player_fronts().is_empty() and ftest.available_troops(0)==before_recall,"recall returns unspent troops")
  var regen_before=ftest.available_troops(0);ftest.tick()
  check(ftest.available_troops(0)>regen_before,"passive reserve regeneration")
  var rival_point=int(ftest.border(0,-1)[0]);ftest.change_owner(rival_point,1)
@@ -111,12 +115,14 @@ func run():
  check(migration.restore(old) and migration.available_troops(0)>0,"legacy save migrates")
  var legacy=JSON.parse_string(JSON.stringify(ftest.snapshot()))
  legacy.erase("grid_cols");legacy.erase("grid_rows");legacy.erase("fronts");legacy.cells=[]
+ legacy.factions.resize(6);legacy.relations.resize(6)
+ for row in legacy.relations:row.resize(6)
  for i in range(2560):
   legacy.cells.append({"owner":0 if i in [0,1,64,65] else -1,"buildings":["industry"] if i==0 else [],"positions":[[8.4,8.5]] if i==0 else [],"job":{},"contest":{}})
- for i in range(6):legacy.factions[i].hq=0 if i==0 else -1
+ for i in range(legacy.factions.size()):legacy.factions[i].hq=0 if i==0 else -1
  var scaled=Sim.new()
  check(scaled.restore(legacy),"migrate original 64x40 map save")
- check(scaled.cells.size()==12960 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
+ check(scaled.cells.size()==44352 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
  # Migrate the immediately previous 96×60 saves without warping facility positions.
  var prev=JSON.parse_string(JSON.stringify(ftest.snapshot()))
  prev.grid_cols=96;prev.grid_rows=60;prev.cells=[];prev.fronts=[]
@@ -125,13 +131,14 @@ func run():
  for id in range(96*60):
   var owner=0 if id in [old_hq,old_hq+1,old_hq+96,old_hq+97] else -1
   prev.cells.append({"owner":owner,"buildings":["industry"] if id==old_hq else [],"positions":[[old_pos.x,old_pos.y]] if id==old_hq else [],"job":{},"contest":{},"settle_until":0})
- for n in range(6):prev.factions[n].hq=old_hq if n==0 else -1
+ for n in range(prev.factions.size()):prev.factions[n].hq=old_hq if n==0 else -1
  var prevm=Sim.new()
  check(prevm.restore(prev),"migrate v0.4.2/v0.4.3 map")
  var moved_hq=int(prevm.factions[0].hq)
  check(prevm.cells[moved_hq].owner==0 and prevm.building_count(0,"industry")==1,"migrated HQ and facility")
- var migrated_pos=prevm.cells[prevm.world.hit(old_pos)].positions
- check(not migrated_pos.is_empty() and is_equal_approx(float(migrated_pos[0][1]),old_pos.y),"96x60 save preserves exact drop location")
+ var expected_pos=prevm.migrate_position([old_pos.x,old_pos.y],96)
+ var migrated_pos=prevm.cells[prevm.world.hit(expected_pos)].positions
+ check(not migrated_pos.is_empty() and is_equal_approx(float(migrated_pos[0][1]),expected_pos.y),"96x60 save preserves exact drop location")
  # Recruitment accumulates during a day rather than jumping and respects total cap.
  var recruits=Sim.new();recruits.reset("Recruitment","63c9b1",1,true,39);recruits.establish(0,0)
  var cap_before=recruits.troop_capacity(0)
@@ -147,7 +154,7 @@ func run():
  check(recruits.total_soldiers(0)==recruits.troop_capacity(0),"recruitment stops at total soldier cap")
  recruits.cancel_expansion()
  check(recruits.total_soldiers(0)==recruits.troop_capacity(0),"recall preserves total at capacity")
- for n in range(6):
+ for n in range(recruits.faction_count()):
   var expected={}
   check(recruits.settled_area(n)==recruits.owned(n).filter(func(id):return int(recruits.cells[id].settle_until)<=recruits.day).size(),"cached settled territory matches reference scan")
   for id in recruits.owned(n):
@@ -196,18 +203,32 @@ func run():
  for i in range(3):economy.tick()
  for kind in kinds:check(economy.building_count(0,kind)==(2 if kind=="industry" else 1),"completed "+kind)
  var new_inc=economy.income(0)
- check(new_inc.funds-initial_inc.funds==9,"industry adds listed dollars")
+ check(new_inc.funds-initial_inc.funds==18,"industry adds listed dollars")
  check(new_inc.research-initial_inc.research==3,"lab adds listed research")
  check(new_inc.influence-initial_inc.influence==2,"civic adds listed influence")
- check(economy.troop_capacity(0)-initial_cap==1260 and economy.troop_regen(0)-initial_regen==110,"civic and guard add listed soldier capacity and recruitment")
+ check(economy.troop_capacity(0)-initial_cap==2200 and economy.troop_regen(0)-initial_regen==260,"civic and guard add listed soldier capacity and recruitment")
  check(economy.strength(0,guard_id)-original_defense==2 and economy.strength(0,guard_neighbor)-neighboring_defense==1,"garrison local and neighboring defense")
  economy.set_rel(0,1,"war",10);economy.factions[1].stock=1;economy.factions[1].influence=100
  var pre_challenge_funds=int(economy.factions[0].funds);var pre_challenge_stability=float(economy.factions[0].stability)
  check(economy.strategic_challenge(1,0),"shield crisis exercise")
  check(pre_challenge_funds-int(economy.factions[0].funds)==42 and is_equal_approx(pre_challenge_stability-float(economy.factions[0].stability),3),"shield mitigates dollars and stability damage")
- check(economy.neutral_soldier_cost(0)==3,"default neutral soldier cost")
+ check(economy.neutral_soldier_cost(0)==2,"default neutral soldier cost")
  economy.research(0,"admin");economy.research(0,"admin")
- check(economy.neutral_soldier_cost(0)==2,"civic administration reduces soldier cost")
+ check(economy.neutral_soldier_cost(0)==1,"civic administration reduces soldier cost")
+ var hq=Sim.new();hq.reset("HQ test","21d4b4",1,true,77);hq.establish(0,0)
+ var hq_cash=hq.income(0).funds;var hq_cap=hq.troop_capacity(0);var hq_recruit=hq.troop_regen(0)
+ var cash_before=int(hq.factions[0].funds)
+ hq.cash_step(0.25)
+ check(hq.factions[0].funds>cash_before,"continuous fractional income")
+ check(hq.upgrade_hq(0) and not hq.upgrade_hq(0),"HQ upgrade starts only once")
+ hq.tick();check(hq.hq_level(0)==1,"HQ upgrade takes time")
+ hq.tick();check(hq.hq_level(0)==2,"HQ upgrade completes")
+ check(hq.income(0).funds-hq_cash==hq.HQ_CASH and hq.troop_capacity(0)-hq_cap==hq.HQ_CAPACITY and hq.troop_regen(0)-hq_recruit==hq.HQ_RECRUIT,"HQ exactly matches advertised bonuses")
+ hq.change_owner(0,1)
+ check(not hq.hq_active(0) and hq.hq_level(0)==0,"HQ capture suspends benefits")
+ var rebuild=int(hq.owned(0)[0])
+ check(hq.rebuild_hq(0,rebuild) and hq.hq_active(0) and hq.hq_level(0)==1,"HQ reestablishes government")
+ check(not hq.can_build(0,rebuild,"industry"),"HQ occupies construction point")
  var storytest=Sim.new();storytest.reset("Story","63c9b1",1,false,12);storytest.establish(0,0);storytest.day=17;storytest.tick()
  check(storytest.pending_story==0,"story queued at day 18")
  storytest.tick();check(storytest.day==19,"story does not pause gameplay")
@@ -219,8 +240,9 @@ func run():
  main.close_overlay()
  main.on_sector(0)
  check(main.sim.founded,"UI founding action")
+ check(main.sound.streams.size()==9 and main.sound.streams["found"].data.size()>0,"original sound cue generation")
  main.set_speed(0) # Stabilize control assertions while testing the live HUD.
- main.set_tool("expand");main.on_sector(3*main.sim.world.COLS+5)
+ main.set_tool("expand");main.on_sector(3*main.sim.world.COLS+10)
  check(main.sim.expansion_target>=0,"UI destination set")
  for i in range(25):
   main.sim.expansion_step(3)
@@ -234,7 +256,7 @@ func run():
  check(not main.map_view._can_drop_data(screen,{"type":"building","kind":"industry"}),"reject occupied construction")
  main.refresh()
  await process_frame
- for t in ["sector","buildings","research","diplomacy","doctrine","campaign","archive","log"]:
+ for t in ["sector","government","buildings","research","diplomacy","doctrine","campaign","archive","log"]:
   main.set_tab(t)
   await process_frame
  check(main.funds_label.text.begins_with("DOLLARS  $") and main.troop_label.text.begins_with("SOLDIERS"),"new resource labels")
@@ -252,7 +274,7 @@ func run():
  map_view.zoom_by(2.0,anchor);map_view._process(0.016)
  check(map_view.zoom>old_zoom and map_view.zoom<map_view.zoom_target,"camera zoom eases instead of snapping")
  map_view.zoom_by(100.0,anchor)
- check(map_view.zoom_target==8.0,"deeper map zoom")
+ check(map_view.zoom_target==12.0,"deeper map zoom")
  map_view.fit()
  for kind in main.sim.BUILDINGS:
   check(main.build_cards[kind].text.contains("$") and main.build_cards[kind].text.contains(main.sim.BUILDINGS[kind].short),"building card shows cost and effect "+kind)
@@ -265,10 +287,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.4.5"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.4.4") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.5.1"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.5.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.4.5"
+ var tag="v0.5.1"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -286,17 +308,17 @@ func run():
  archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
  var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
  var sha=FileAccess.get_sha256(fixture)
- var manifest={"schema":1,"tag":"v0.4.5","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ var manifest={"schema":1,"tag":"v0.5.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
  check(u.parse_manifest(manifest),"valid compressed manifest")
  check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
- check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.4.5/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.5.1/"+u.PACKAGE,"package uses fixed trusted URL")
  check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
  check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
  check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
  check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
  manifest.package.name="../evil.zip"
  check(not u.parse_manifest(manifest),"reject unexpected package path")
- manifest.package.name=u.PACKAGE;manifest.tag="v0.4.4"
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.5.0"
  check(not u.parse_manifest(manifest),"reject current version manifest")
  var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
  check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")

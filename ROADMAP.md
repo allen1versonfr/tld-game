@@ -2,7 +2,8 @@
 
 **Maintainer:** Ali  
 **Updated:** 2026-12-17  
-**Current stable release and source milestone:** [v0.4.4 — Motion & scale](https://github.com/allen1versonfr/tld-game/releases/tag/v0.4.4). Godot smoke suite, graphical layout at 1080p and 1440×900, Windows installer test, export, publish and public ZIP integrity checks passed. Actual Windows hardware frame pacing and Ali's playtest remain pending.
+**Previous stable release:** [v0.4.4 — Motion & scale](https://github.com/allen1versonfr/tld-game/releases/tag/v0.4.4). Godot smoke suite, graphical layout at 1080p and 1440×900, Windows installer test, export, publish and public ZIP integrity checks passed. Actual Windows hardware frame pacing and Ali's playtest remain pending.
+**Current source milestone:** v0.5.0 — Regional expansion & government. Windows release gate pending.
 **Platform:** Native Godot 4.8, Windows x64, single-player against AI. No HTML game.
 
 This is the authoritative backlog for the game. Update its status and the changelog with each meaningful revision. Keep releases small and playable so Ali can steer the next iteration by actually playing. Do not promise a feature or mark it shipped unless tested and present in the release.
@@ -18,12 +19,14 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 - The first HTML prototype was rejected: the game must be a real Godot Windows executable.
 - The first native claim system felt too tiled and confirmation-heavy. Do not reintroduce per-point claim dialogs or visible ownership tiles.
 - Expansion should be a single click followed by natural spreading. v0.4.2 switched from shortest-path strips to broad connected local waves. Ali said this version was closer to the experience he wants. Preserve that feel; tune only after playtesting.
-- Keep the HQ mechanic. Keep the same D.C. + nearby Northern Virginia/Maryland map area for now; refine proportions and visual detail rather than immediately scaling to a worldwide map.
+- Keep the HQ mechanic. Keep the D.C. region, now widened with Ali’s approval to cover a broader Northern Virginia and Maryland area with finer playable resolution; do not jump to worldwide scope.
 - Buildings must be drag-and-drop, with clear costs, construction times, requirements and effects.
 - The user-facing manpower resource is **soldiers**, and money is **dollars** (USD-style $ notation); preserve internal save compatibility.
 - After v0.4.3 Ali reported choppy movement, asked for larger playable scale within the same area, readable gameplay text, and live soldiers/current maximum capacity. Re-reviewed the gameplay recording: ongoing border spread, continuously recruiting troops, visible commitments/recall, strong territorial labels, and a zoomed-in map are the transferable interaction principles. Keep the game original; do not reproduce the reference UI or assets.
 - Ali wants a working in-game GitHub updater, not repeated manual patches. The source and releases may be public. Future update installations should not keep a previous local game EXE once the new version is successfully installed, verified and launched. Temporary rollback copies are acceptable during installation; preserve saves and GitHub release history.
 - The user provided a ~3-minute gameplay recording: early territorial growth, commitment-driven operations, passive recruitment, construction, diplomacy and active AI were the main lessons. Do not publish or store that user recording in the repo.
+
+- After v0.4.4 Ali requested more distinct colors, believable faction names (a mix of regional governments and invented countries), a wider AND finer map, sound effects, meaningful HQ and improvements throughout the opening loop. v0.5.0 is the response; expect further iteration from actual gameplay.
 
 ## Milestones and acceptance checks
 
@@ -37,7 +40,8 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 | 0.4.2 broad spreading & map | Released | 96×60 ownership resolution, broad local waves that spend commitment rather than stopping at exact target, same map extent, scale bar and place labels; legacy-grid save migration. User says closer to intended gameplay. |
 | 0.4.3 buildings & clarity | Released | All six building cards state price/time/effect; building guide, valid/invalid placement reason, visible completion, soldiers/dollars naming, garrison adjacency benefit, explicit research and operation rejection feedback. Godot smoke suite and Windows release workflow passed. |
 | 0.4.4 motion & scale | Released | 144×90 (12,960 points), unchanged geographic extent; 75 ms spreading updates, GPU interpolated ownership textures, incremental frontier/settlement caches, smooth zoom/pan, 8× max zoom and closer HQ focus; larger outlined map labels, prominent total soldiers / capacity bar, available vs deployed breakdown, fractional-day recruitment, and save migration from 96×60 and 64×40. Windows CI and local graphical checks passed; actual Windows playtest remains pending. |
-| 0.5 early-game tuning | Next — highest product priority | Playtest first five minutes in Standard difficulty. Assess starting money, recruit rate, amount/duration of growth, building payback, AI threat/territory pacing, and UI readability at 1080p. Fix one feedback cluster per release. Keep default growth broad. |
+| 0.5.0 regional expansion & government | In source, release gate pending | Wider metro extent and 44,352 points, eight fictional powers with stronger color contrast, upgradeable HQ economy/recruitment, faster opening, continuously credited money, original SFX and updater backup cleanup. |
+| 0.5.x early-game tuning | Next — highest product priority | Ali plays first five minutes in Standard difficulty. Assess starting money, recruit rate, amount/duration of growth, building payback, AI pressure, clarity and sound. Keep default growth broad. |
 | 0.6 economy & development | Planned | Improve meaningful choices: facility upgrades/limits if warranted, differentiated economic and research development, construction overview/queue, net income and recruitment breakdown. Avoid extra resource types unless playtesting demonstrates need. |
 | 0.7 AI & diplomacy | Planned | More differentiated fictional factions, understandable proposals and responses, strategic priorities, alliances and ceasefires, difficulty tuning, anti-stalemate and negotiated outcomes. AI obeys the same game rules; no hidden instantaneous claims. |
 | 0.8 map & campaigns | Planned | More polished generalized geographical terrain and readability at all zooms; multiple original missions, faction personalities, meaningful optional story decisions, varied starting situations and victory outcomes. Keep D.C. region until Ali approves expansion. |
@@ -48,10 +52,10 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 ## Next-session checklist (in priority order)
 
 1. Read the current version and CHANGELOG, inspect recent commits and Issues if available, then ask Ali for the latest playtest complaints if none are provided. Never restart the prototype wholesale.
-2. Have Ali play v0.4.4. Check if border/camera motion is smooth on his Windows PC, the closer camera view feels large enough, faction labels and soldiers/capacity are readable, and settlement/recruitment/balance match his desired pacing. Confirm the updater works on his actual Windows PC.
-3. In the next release, update the Windows installer to remove its own previous/staged EXE after verified successful replacement and launch. Test that a successful update leaves only the current game executable, and failed/incomplete installs retain recovery and saves.
-4. Tune 0.5 against an observable early-game session: can a new player found HQ, expand twice, construct meaningful buildings, and understand available/committed soldiers and money without a tutorial wall? Compare timing and AI pressure; keep the same map.
-5. Add an economy/recruitment breakdown in the UI and a compact construction list when user feedback supports it. Keep the bottom palette and map as the primary interaction.
+2. Have Ali play v0.5.0 on a new campaign. Check if border/camera motion is smooth on his Windows PC, the closer camera view feels large enough, faction labels and soldiers/capacity are readable, and settlement/recruitment/balance match his desired pacing. Confirm the updater works on his actual Windows PC.
+3. Verify v0.5.0 updater cleanup in Windows CI and the next physical Windows update. v0.4.4 uses the legacy installer, which may leave one old EXE during this one-time transition.
+4. Tune 0.5 against an observable early-game session: can a new player found HQ, expand twice, construct meaningful buildings, and understand available/committed soldiers and money without a tutorial wall? Compare timing and AI pressure; keep the expanded metro map.
+5. Refine the Economy & HQ panel and add a compact construction list when user feedback supports it. Keep the bottom palette and map as the primary interaction.
 6. Address AI and pacing before adding new strategic systems; maintain deterministic saves and headless tests.
 7. Update this roadmap and the changelog for every release and note any changed priorities from Ali.
 
@@ -62,7 +66,7 @@ The synthetic 50-pulse CPU benchmark measured median update time of 40.62 ms in 
 ## Verification / release gates
 
 - Run `godot --headless --editor --path godot --import` and `godot --headless --path godot --script res://tests/smoke.gd`; require zero script errors/failures.
-- Verify the native scene path; test both older map densities, HQ preservation, broad spread, simultaneous operations, recall, AI turns, building effects, capacity/recruitment and incremental frontier correctness. Run the optional graphical test on a real display: `godot --path godot --script res://tests/visual_check.gd`; inspect the generated screenshots.
+- Verify the native scene path; test older map densities, HQ preservation, broad spread, simultaneous operations, recall, AI turns, building effects, capacity/recruitment and incremental frontier correctness. Run the optional graphical test on a real display: `godot --path godot --script res://tests/visual_check.gd`; inspect the generated screenshots.
 - Use the established GitHub Actions Windows installer test and Ubuntu Godot export workflow. Each stable release must include `The_Last_Doctrine.exe`, `The_Last_Doctrine_Windows.zip`, and `tld-update.json` with exact sizes and SHA-256 values. The workflow checks public release URLs.
 - Bump all three version locations together (`godot/project.godot`, `godot/export_presets.cfg`, `godot/updater.gd`) before releasing; update UI version label, roadmap, changelog. Never overwrite an already published stable version.
 - Keep older save filenames and schema compatibility; explicitly migrate new formats. Do not change public GitHub updater URLs or signing/verification expectations casually.
