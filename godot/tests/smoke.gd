@@ -64,13 +64,53 @@ func run():
  for dif in range(3):
   for seed_number in range(3):
    var s=Sim.new();s.reset("Test","63c9b1",dif,false,seed_number+100);s.establish(0,0)
-   for d in range(85):
+   for d in range(130):
     if s.pending_story>=0:s.decide(0)
     if not s.ending.is_empty():break
     s.tick()
+    for step in range(8):s.expansion_step(3)
    check(not s.ending.is_empty(),"campaign ends")
    check(s.factions[1].actions>0,"AI active")
    check(s.cells.filter(func(c):return c.owner>=0).size()>100,"AI expansion")
+ var ftest=Sim.new();ftest.reset("Front test","63c9b1",1,true,31);ftest.establish(0,0)
+ var money=int(ftest.factions[0].funds)
+ var reserve=ftest.available_troops(0)
+ check(ftest.start_front(0,10,35),"commit troops to neutral destination")
+ check(ftest.start_front(0,15*64+2,35),"simultaneous second front")
+ check(ftest.player_fronts().size()==2,"two active fronts")
+ check(ftest.available_troops(0)+ftest.committed(0)==reserve,"troops conserved at commitment")
+ var saved_front=Sim.new()
+ check(saved_front.restore(JSON.parse_string(JSON.stringify(ftest.snapshot()))),"front save roundtrip")
+ check(saved_front.player_fronts().size()==2 and saved_front.committed(0)==ftest.committed(0),"fronts survive save")
+ ftest.expansion_step(3)
+ check(int(ftest.factions[0].funds)==money,"territory does not spend credits")
+ var before_recall=ftest.available_troops(0)+ftest.committed(0)
+ ftest.cancel_expansion()
+ check(ftest.fronts.is_empty() and ftest.available_troops(0)==before_recall,"recall returns unspent troops")
+ var regen_before=ftest.available_troops(0);ftest.tick()
+ check(ftest.available_troops(0)>regen_before,"passive reserve regeneration")
+ var rival_point=int(ftest.border(0,-1)[0]);ftest.change_owner(rival_point,1)
+ check(not ftest.start_front(0,rival_point,100),"opening truce blocks attack")
+ ftest.day=ftest.OPENING_TRUCE+1;ftest.factions[0].troops=2200
+ check(ftest.start_front(0,rival_point,100),"direct hostile front after truce")
+ for i in range(4):ftest.expansion_step(3)
+ check(ftest.cells[rival_point].owner==0,"continuous attack captures ground")
+ check(ftest.cells[rival_point].settle_until>ftest.day,"captured ground stabilizes")
+ check(not ftest.can_build(0,rival_point,"industry"),"unsettled ground prevents immediate construction")
+ check(ftest.relations[0][1].status=="war","direct attack begins conflict")
+ ftest.set_rel(0,2,"neutral",80);ftest.factions[2].influence=100
+ check(ftest.offer_accord(2),"AI may offer accord")
+ check(ftest.relations[0][2].status=="neutral","offer needs consent")
+ check(ftest.answer_offer(2,true) and ftest.relations[0][2].status=="accord","player accepts AI accord")
+ var old=JSON.parse_string(JSON.stringify(ftest.snapshot()));old.version="0.3";old.erase("fronts")
+ for f in old.factions:f.erase("troops")
+ for c in old.cells:c.erase("settle_until")
+ var migration=Sim.new()
+ check(migration.restore(old) and migration.available_troops(0)>0,"legacy save migrates")
+ var storytest=Sim.new();storytest.reset("Story","63c9b1",1,false,12);storytest.establish(0,0);storytest.day=17;storytest.tick()
+ check(storytest.pending_story==0,"story queued at day 18")
+ storytest.tick();check(storytest.day==19,"story does not pause gameplay")
+ storytest.decide(0);check(storytest.pending_story==-1,"story decisions available")
  # Instantiate the real scene and exercise UI path, all tabs and drawing.
  var main=load("res://main.tscn").instantiate()
  root.add_child(main)
@@ -97,12 +137,15 @@ func run():
   await process_frame
  main.set_speed(2)
  check(main.speed==2,"UI speed control")
+ check(main.map_panel.size.x>main.right_panel.size.x,"map-first layout")
+ main.toggle_sidebar();check(not main.right_panel.visible,"hide sidebar")
+ main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.3.1"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.3.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.4.1"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.4.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.3.1"
+ var tag="v0.4.1"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"

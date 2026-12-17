@@ -1,20 +1,22 @@
-# The Last Doctrine — native v0.3.0
-A standalone Windows Godot 4.8 (GDScript) strategy playtest.
+# The Last Doctrine — native v0.4.0
+
+A standalone Windows Godot 4.8 (GDScript) single-player strategy playtest set in a fictional alternate future on the Washington metropolitan map.
 
 ## Play
-Extract the Windows build ZIP and run The_Last_Doctrine.exe. The exported build is standalone and unsigned; no Godot installation is required.
+- Download The_Last_Doctrine.exe from the GitHub release, then run it. No Godot installation is required.
+- Found your government by clicking unoccupied land. Command mode is the default.
+- Select a commitment percentage (20–100%) and click any connected neutral destination. An operation spends committed fictional troop reserves as its border expands. The destination, remaining reserves, and movement are visible on the map. Click a second destination to create another operation, up to four simultaneously. Clicking the same target reinforces that operation.
+- Click rival territory after the opening truce to start a continuous territorial contest, if you have a connected route and are not allied. Committed reserves are spent as territory changes hands; newly conquered ground stabilizes over four game days before new construction is available. Recall an individual operation from the operations panel or all with Esc. Unspent troops return to reserves.
+- Drag buildings from the bottom palette onto open owned ground, or select a facility and click the map. Costs increase as more of that facility are built. Civic hubs raise reserve capacity and recruitment rate; industry increases income; research and abstract strategic projects remain available.
+- Right/middle drag pans, scroll zooms, Space pauses/resumes and 1/2/3 select speeds. C returns to command mode and I inspects territory. Panels hides or reveals the sidebar.
+- AI nations expand, invest, compete, and offer accords. Offers can be accepted or declined. Optional campaign archive dispatches do not automatically interrupt gameplay.
+- The game checks public GitHub Releases. Click Updates, Download, then Save and install update. The Windows updater verifies the asset SHA-256 digest and size before replacement and keeps a backup copy of the old executable. No token needed.
+- Existing v0.3 saves can be loaded with fresh reserve defaults. v0.4 saves use a separate file, retaining v0.3 backups. Active operations persist across v0.4 saves.
 
-- Click neutral land to found your faction. Default mode is Expand.
-- Click a neutral destination once. The border grows automatically through connected neutral land until it reaches the destination, runs out of resources, or the route becomes blocked. Click a different destination to retarget, or Esc to stop.
-- Drag buildings from the construction palette onto open land you own. Green indicates valid placement; red indicates invalid placement. Release commits the build and starts construction. A building can also be selected and placed with a click.
-- Right/middle drag to pan; scroll to zoom. Space pauses/resumes. 1, 2, 3 select speed; I Inspect, C Expand, X Contest.
-- The game checks public GitHub Releases at startup. Click Updates, then Download and Save and install update when available. The Windows updater verifies the expected release asset's SHA-256 digest and size, saves the campaign, and launches the replacement after the old process exits. A timestamped copy of the old executable is retained. No token is required.
-- Prior v0.2 saves remain separate; the new v0.3 territory format is not compatible with the original coarse grid.
+## Scope
+Five AI nations, continuous national borders over 2,560 invisible simulation points, shared troop-reserve operations, construction, diplomacy, research, local saves, a campaign with original lore and sandbox mode. The strategic crisis system remains deliberately abstract. v0.4 is an early playtest with adjustable pacing rather than a finished balance model.
 
-## What's in this prototype
-Five AI nations, connected territorial spread, 2,560 invisible fine-grid ownership points with smoothly rendered national borders, visible map facilities, queued construction, research, diplomacy, abstract strategic reserves, local saves, branching campaign and sandbox. The Windows release updater is wired to `allen1versonfr/tld-game` and requires a published release with the exact `The_Last_Doctrine.exe` asset name and GitHub SHA-256 digest.
-
-## Map
+## Geography
 D.C., Northern Virginia and Maryland geography with the official DC GIS boundary and generalized river lines. Gameplay territory points are fictional; no real facility, parcel or target data is included.
 Sources: https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/DC_Basemap/MapServer/0 and https://planning.dc.gov/sites/default/files/dc/sites/op/publication/attachments/06_EP_small.pdf
 
@@ -24,4 +26,4 @@ Tests: `godot --headless --path godot --script res://tests/smoke.gd`.
 Release automation builds and tests on main, then publishes a stable release if the project version is new. Never overwrite an existing version; bump the version in project.godot, export_presets.cfg and updater.gd.
 
 ## Limitations
-Native Linux headless scene+simulation tests and Windows export were tested; Windows GUI and an actual in-place update were not exercised on a Windows machine. This is an early playable prototype, not a full campaign or military simulation.
+Headless scene and simulation tests cover game mechanics and updater metadata. Windows interactive gameplay and the in-place update have not been verified on a physical Windows system. Game balance and map readability are subject to playtest feedback.

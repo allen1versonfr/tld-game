@@ -24,6 +24,7 @@ const EDGE_CASES = [
 ]
 func _ready():
  mouse_filter=Control.MOUSE_FILTER_STOP
+ mouse_exited.connect(func():hovered=-1;queue_redraw())
  clip_contents=true
  texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
  resized.connect(queue_redraw)
@@ -83,12 +84,17 @@ func label_at(txt:String,p:Vector2,col:Color=Color("d3e6e6"),fsize:int=12):
 func rebuild_map():
  var w=sim.world
  var img=Image.create_empty(w.COLS,w.ROWS,false,Image.FORMAT_RGBA8)
- var palette=[Color("566961")]
+ var palette=[Color("465950")]
  for f in sim.factions:palette.append(Color(f.color).darkened(0.24))
  for y in range(w.ROWS):
   for x in range(w.COLS):
    var n=int(sim.cells[y*w.COLS+x].owner)
-   img.set_pixel(x,y,palette[n+1])
+   var tone=palette[n+1]
+   if n>=0 and int(sim.cells[y*w.COLS+x].settle_until)>sim.day:tone=tone.lerp(Color("d3b77d"),0.32)
+   if n<0:
+    var shade=sin(x*0.23+y*0.18)*0.025+cos(x*0.11-y*0.29)*0.025
+    tone=tone.lightened(shade) if shade>0 else tone.darkened(-shade)
+   img.set_pixel(x,y,tone)
  # Smooth the ownership colors into continuous terrain, not visible cell shapes.
  img.resize(w.COLS*5,w.ROWS*5,Image.INTERPOLATE_CUBIC)
  if land_texture==null:land_texture=ImageTexture.create_from_image(img)
@@ -162,20 +168,39 @@ func _draw():
    var center=Vector2.ZERO
    for id in land:center+=w.sectors[id].center
    center/=land.size()
-   label_at(sim.factions[n].name.to_upper().left(22),center+Vector2(0,-20),Color("f9efdb"),12)
- if sim.expansion_target>=0:
-  var dest=w.sectors[sim.expansion_target].center
+   label_at(sim.factions[n].name.to_upper().left(22),center+Vector2(0,-20),Color("f9efdb"),13)
+   label_at(str(sim.available_troops(n))+" reserves",center+Vector2(0,-20+15/view_scale()),Color("c4d8d5"),10)
+ for f in sim.fronts:
+  var n=int(f.owner);var enemy=int(f.enemy)
+  var dest=w.sectors[int(f.target)].center
   var p=to_screen(dest)
-  draw_arc(p,14,0,TAU,36,Color("ffe0a1"),2.4,true)
-  draw_line(p-Vector2(20,0),p-Vector2(7,0),Color("ffe0a1"),2,true);draw_line(p+Vector2(7,0),p+Vector2(20,0),Color("ffe0a1"),2,true)
-  draw_line(p-Vector2(0,20),p-Vector2(0,7),Color("ffe0a1"),2,true);draw_line(p+Vector2(0,7),p+Vector2(0,20),Color("ffe0a1"),2,true)
-  var best=-1
-  var best_d=INF
-  for id in sim.border(0,-1):
-   var d=w.sectors[id].center.distance_squared_to(dest)
-   if d<best_d:best_d=d;best=id
-  if best>=0:
-   draw_dashed_line(to_screen(w.sectors[best].center),p,Color(0.98,0.84,0.56,0.65),1.5,5,true,true)
+  var col=Color("ffe0a1") if n==0 and enemy<0 else Color("ef9b89") if n==0 else Color(sim.factions[n].color)
+  var source_id=int(f.last)
+  if source_id<0:
+   var best_d=INF
+   for id in sim.border(n,enemy):
+    var d=w.sectors[id].center.distance_squared_to(dest)
+    if d<best_d:best_d=d;source_id=id
+  if source_id>=0:
+   var source=to_screen(w.sectors[source_id].center)
+   draw_dashed_line(source,p,Color(col,0.7),1.5,6,true,true)
+   if n==0:
+    draw_circle(source,8,Color("132b32"));draw_arc(source,8,0,TAU,24,col,1.5,true)
+    label_at(str(int(f.troops)),w.sectors[source_id].center+Vector2(0,-14/view_scale()),col,11)
+  if n==0:
+   draw_arc(p,12,0,TAU,28,col,2,true)
+ if tool=="expand" and sim.founded and hovered>=0 and hovered<w.sectors.size() and not building_drag_active:
+  var n=int(sim.cells[hovered].owner)
+  if n!=0:
+   var hint="Commit %d reserves" % roundi(sim.available_troops(0)*sim.commit_percent/100.0)
+   if n>=0 and sim.day<=sim.OPENING_TRUCE:hint="Opening truce"
+   elif n>=0 and sim.relations[0][n].status=="accord":hint="Allied territory"
+   var width=font.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+16
+   var p=to_screen(w.sectors[hovered].center)+Vector2(13,-28)
+   p.x=clampf(p.x,3,maxf(3,size.x-width-3));p.y=clampf(p.y,3,maxf(3,size.y-28))
+   draw_rect(Rect2(p,Vector2(width,24)),Color("13272d"))
+   draw_rect(Rect2(p,Vector2(width,24)),Color("597d79"),false,1)
+   draw_string(font,p+Vector2(8,17),hint,HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("d4eee3"))
  if selected>=0 and selected<w.sectors.size() and tool=="inspect":
   draw_arc(to_screen(w.sectors[selected].center),10,0,TAU,24,Color("fff0bf"),1.5,true)
  if building_drag_active and drop_position.is_finite() and not drop_type.is_empty():

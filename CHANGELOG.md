@@ -1,3 +1,12 @@
+## v0.4.0 — Fronts and reserves
+
+- Real-time territory expansion and conflict use independently committed troop pools, with recall and reinforcement.
+- AI uses the same front system; proposed player accords require an answer.
+- Captured ground stabilizes before construction. Passive recruitment, capacity and escalating facility costs make development meaningful.
+- Map-first command interface, bottom drag-and-drop construction palette, commitment controls and live operations sidebar.
+- Opening truce, longer campaign pacing, nonblocking archive dispatches, and save migration from v0.3.
+- Automated tests for new mechanics, legacy saves and native scene controls.
+
 # Changes
 
 ## v0.1.0 — First playable

@@ -1,7 +1,7 @@
 extends Node
 ## Release-only updater. HTTPS + GitHub asset digest + pinned repository/name.
 signal changed
-const VERSION="0.3.0"
+const VERSION="0.4.0"
 const REPO="allen1versonfr/tld-game"
 const ASSET="The_Last_Doctrine.exe"
 const API="https://api.github.com/repos/"+REPO+"/releases/latest"
