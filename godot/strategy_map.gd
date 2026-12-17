@@ -29,9 +29,9 @@ func _ready():
  texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
  resized.connect(queue_redraw)
 func view_scale()->float:
- return maxf(0.1,minf(size.x/1080.0,size.y/682.0)*0.98)*zoom
+ return maxf(0.1,minf(size.x/1080.0,size.y/670.0)*0.98)*zoom
 func origin()->Vector2:
- return size/2-Vector2(1080,682)*view_scale()/2+pan
+ return size/2-Vector2(1080,670)*view_scale()/2+pan
 func to_world(p:Vector2)->Vector2:return (p-origin())/view_scale()
 func to_screen(p:Vector2)->Vector2:return origin()+p*view_scale()
 func fit():
@@ -131,7 +131,7 @@ func _draw():
  draw_rect(Rect2(Vector2.ZERO,size),Color("0c202b"))
  if sim==null:return
  var w=sim.world;var sc=view_scale()
- var bounds=Rect2(to_screen(Vector2.ZERO),Vector2(1080,682)*sc)
+ var bounds=Rect2(to_screen(Vector2.ZERO),Vector2(1080,670)*sc)
  if texture_revision!=sim.territory_revision or land_texture==null:rebuild_map()
  draw_texture_rect(land_texture,bounds,false)
  for n in range(frontier_lines.size()):
@@ -143,11 +143,24 @@ func _draw():
  draw_polyline(polygon(w.river),Color("183745"),maxf(5,13*sc),true)
  draw_polyline(polygon(w.river),Color("548697"),maxf(2,7.0*sc),true)
  draw_polyline(polygon(w.anacostia),Color("365e70"),maxf(3,6.0*sc),true)
- label_at("MARYLAND",w.geo(-76.91,39.014),Color("d5e1d6"),15)
+ label_at("MARYLAND",w.geo(-76.84,39.019),Color("d5e1d6"),15)
  label_at("NORTHERN VIRGINIA",w.geo(-77.225,38.797),Color("d5e1d6"),15)
  label_at("WASHINGTON, D.C.",w.geo(-77.017,38.961),Color("eceddc"),13)
  label_at("Potomac River",w.geo(-77.15,38.905),Color("a5d7e5"),10)
  label_at("Anacostia River",w.geo(-76.91,38.855),Color("a5d7e5"),10)
+ if zoom>1.15:
+  for town in w.PLACE_LABELS:
+   var point=w.geo(float(town[1]),float(town[2]))
+   dot(point,2.2,Color("c0c4b9"))
+   label_at(town[0],point+Vector2(0,10/view_scale()),Color("c1c8bd"),10)
+ # Scale bar represents the width of the generalized geographic extent.
+ var km=5.0 if zoom<2 else 2.0
+ var width_km=w.WIDTH/w.MAP_WIDTH_KM*km*sc
+ var scale_origin=Vector2(maxf(12,size.x-width_km-18),size.y-22)
+ draw_rect(Rect2(scale_origin-Vector2(8,17),Vector2(width_km+16,25)),Color("14252c"))
+ draw_line(scale_origin,scale_origin+Vector2(width_km,0),Color("d9e5dd"),2)
+ for r in [0.0,1.0]:draw_line(scale_origin+Vector2(width_km*r,-4),scale_origin+Vector2(width_km*r,4),Color("d9e5dd"),1.5)
+ draw_string(font,scale_origin+Vector2(0,-5),"%d km" % int(km),HORIZONTAL_ALIGNMENT_LEFT,-1,10,Color("d9e5dd"))
  # Structures are rendered at the precise fictional drop location.
  for n in range(6):
   for id in sim.owned(n):
@@ -164,7 +177,7 @@ func _draw():
     var pos=c.job.position;building_marker(c.job.kind,Vector2(pos[0],pos[1]),n,true)
    if not c.contest.is_empty():draw_circle(to_screen(s.center),5,Color("fa6879"))
   var land=sim.owned(n)
-  if land.size()>30 and zoom<2.4:
+  if land.size()>60 and zoom<3.2:
    var center=Vector2.ZERO
    for id in land:center+=w.sectors[id].center
    center/=land.size()
@@ -172,27 +185,20 @@ func _draw():
    label_at(str(sim.available_troops(n))+" reserves",center+Vector2(0,-20+15/view_scale()),Color("c4d8d5"),10)
  for f in sim.fronts:
   var n=int(f.owner);var enemy=int(f.enemy)
-  var dest=w.sectors[int(f.target)].center
-  var p=to_screen(dest)
-  var col=Color("ffe0a1") if n==0 and enemy<0 else Color("ef9b89") if n==0 else Color(sim.factions[n].color)
-  var source_id=int(f.last)
-  if source_id<0:
-   var best_d=INF
-   for id in sim.border(n,enemy):
-    var d=w.sectors[id].center.distance_squared_to(dest)
-    if d<best_d:best_d=d;source_id=id
-  if source_id>=0:
-   var source=to_screen(w.sectors[source_id].center)
-   draw_dashed_line(source,p,Color(col,0.7),1.5,6,true,true)
-   if n==0:
-    draw_circle(source,8,Color("132b32"));draw_arc(source,8,0,TAU,24,col,1.5,true)
-    label_at(str(int(f.troops)),w.sectors[source_id].center+Vector2(0,-14/view_scale()),col,11)
+  var col=Color("d6eeaf") if n==0 and enemy<0 else Color("ef9b89") if n==0 else Color(sim.factions[n].color)
+  var source_id=int(f.last) if int(f.last)>=0 else int(f.anchor)
+  var source=to_screen(w.sectors[source_id].center)
+  var origin_pos=to_screen(w.sectors[int(f.anchor)].center)
+  var radius=(6.0+sqrt(float(maxi(0,int(f.progress))))*1.75)*w.WIDTH/w.COLS*sc
   if n==0:
-   draw_arc(p,12,0,TAU,28,col,2,true)
+   draw_arc(origin_pos,radius,0,TAU,48,Color(col,0.30),1.3,true)
+   draw_circle(source,7,Color("132b32"));draw_arc(source,7,0,TAU,24,col,1.6,true)
+   label_at(str(int(f.troops)),w.sectors[source_id].center+Vector2(0,-14/view_scale()),col,11)
+  else:draw_circle(source,3,Color(col,.75))
  if tool=="expand" and sim.founded and hovered>=0 and hovered<w.sectors.size() and not building_drag_active:
   var n=int(sim.cells[hovered].owner)
   if n!=0:
-   var hint="Commit %d reserves" % roundi(sim.available_troops(0)*sim.commit_percent/100.0)
+   var hint="Spread with %d reserves" % roundi(sim.available_troops(0)*sim.commit_percent/100.0)
    if n>=0 and sim.day<=sim.OPENING_TRUCE:hint="Opening truce"
    elif n>=0 and sim.relations[0][n].status=="accord":hint="Allied territory"
    var width=font.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+16

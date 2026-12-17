@@ -10,7 +10,7 @@ func _initialize():
 func run():
  var sim=Sim.new()
  sim.reset("Test nation","63c9b1",1,false,12)
- check(sim.cells.size()==2560,"2560 invisible ownership points")
+ check(sim.cells.size()==5760,"5760 invisible ownership points")
  check(sim.world.boundary.size()>20,"official DC polygon loaded")
  check(sim.world.sectors.filter(func(s):return s.region=="District of Columbia").size()>0,"DC sectors")
  check(sim.world.sectors.filter(func(s):return s.region=="Northern Virginia").size()>0,"Virginia sectors")
@@ -27,8 +27,9 @@ func run():
   sim.expansion_step(3)
   if sim.expansion_target<0:break
  check(sim.owned(0).size()>before,"continuous growth")
- check(sim.cells[destination].owner==0,"click destination reached without individual claims")
- check(sim.expansion_target<0,"expansion stops at destination")
+ check(sim.cells[destination].owner==0,"wave reaches clicked direction without individual claims")
+ sim.cancel_expansion()
+ check(sim.expansion_target<0,"recall clears old expansion")
  sim.factions[0].funds=1000
  check(sim.build(0,1,"lab"),"start construction")
  check(not sim.build(0,1,"civic"),"reject simultaneous same-sector construction")
@@ -107,6 +108,26 @@ func run():
  for c in old.cells:c.erase("settle_until")
  var migration=Sim.new()
  check(migration.restore(old) and migration.available_troops(0)>0,"legacy save migrates")
+ var legacy=JSON.parse_string(JSON.stringify(ftest.snapshot()))
+ legacy.erase("grid_cols");legacy.erase("grid_rows");legacy.erase("fronts");legacy.cells=[]
+ for i in range(2560):
+  legacy.cells.append({"owner":0 if i in [0,1,64,65] else -1,"buildings":["industry"] if i==0 else [],"positions":[[8.4,8.5]] if i==0 else [],"job":{},"contest":{}})
+ for i in range(6):legacy.factions[i].hq=0 if i==0 else -1
+ var scaled=Sim.new()
+ check(scaled.restore(legacy),"migrate original 64x40 map save")
+ check(scaled.cells.size()==5760 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
+ var broad=Sim.new();broad.reset("Wave test","63c9b1",1,true,41);broad.establish(0,0)
+ var broad_before=broad.owned(0).size()
+ check(broad.start_front(0,1*broad.world.COLS+10,75),"start spreading wave")
+ for i in range(15):broad.expansion_step(3)
+ var rows={};var cols={}
+ for id in broad.owned(0):rows[id/broad.world.COLS]=true;cols[id%broad.world.COLS]=true
+ check(broad.owned(0).size()>broad_before+25 and rows.size()>5 and cols.size()>5,"growth spreads broadly instead of narrow path")
+ var closewave=Sim.new();closewave.reset("Near click","63c9b1",1,true,42);closewave.establish(0,0)
+ var close_target=int(closewave.border(0,-1)[0])
+ check(closewave.start_front(0,close_target,75),"near frontier click starts wave")
+ for i in range(3):closewave.expansion_step(3)
+ check(closewave.cells[close_target].owner==0 and not closewave.player_fronts().is_empty(),"wave keeps naturally spreading after clicked point is claimed")
  var storytest=Sim.new();storytest.reset("Story","63c9b1",1,false,12);storytest.establish(0,0);storytest.day=17;storytest.tick()
  check(storytest.pending_story==0,"story queued at day 18")
  storytest.tick();check(storytest.day==19,"story does not pause gameplay")
@@ -128,7 +149,7 @@ func run():
  check(main.map_view._can_drop_data(screen,{"type":"building","kind":"industry"}),"valid drag preview")
  main.map_view._drop_data(screen,{"type":"building","kind":"industry"})
  check(main.sim.cells[1].job.kind=="industry","UI native drag/drop build")
- check(not main.map_view._can_drop_data(main.map_view.to_screen(main.sim.world.sectors[2500].center),{"type":"building","kind":"industry"}),"reject unowned drag drop")
+ check(not main.map_view._can_drop_data(main.map_view.to_screen(main.sim.world.sectors[main.sim.cells.size()-1].center),{"type":"building","kind":"industry"}),"reject unowned drag drop")
  check(not main.map_view._can_drop_data(screen,{"type":"building","kind":"industry"}),"reject occupied construction")
  main.refresh()
  await process_frame
@@ -142,10 +163,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.4.2"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.4.1") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.4.3"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.4.2") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.4.2"
+ var tag="v0.4.3"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -163,17 +184,17 @@ func run():
  archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
  var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
  var sha=FileAccess.get_sha256(fixture)
- var manifest={"schema":1,"tag":"v0.4.2","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ var manifest={"schema":1,"tag":"v0.4.3","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
  check(u.parse_manifest(manifest),"valid compressed manifest")
  check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
- check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.4.2/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.4.3/"+u.PACKAGE,"package uses fixed trusted URL")
  check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
  check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
  check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
  check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
  manifest.package.name="../evil.zip"
  check(not u.parse_manifest(manifest),"reject unexpected package path")
- manifest.package.name=u.PACKAGE;manifest.tag="v0.4.1"
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.4.2"
  check(not u.parse_manifest(manifest),"reject current version manifest")
  var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
  check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")

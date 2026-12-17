@@ -96,7 +96,7 @@ func _ready():
  var root=vbox(margin,8)
  var header=panel(root)
  var top=hbox(header,18)
- var brand=vbox(top,1);brand.add_child(lbl("THE LAST DOCTRINE",22,"ecd5ab"));brand.add_child(lbl("CAPITAL REGION  /  PLAYTEST 0.4.1",10,"92a7aa"))
+ var brand=vbox(top,1);brand.add_child(lbl("THE LAST DOCTRINE",22,"ecd5ab"));brand.add_child(lbl("CAPITAL REGION  /  PLAYTEST 0.4.2",10,"92a7aa"))
  var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;top.add_child(spacer)
  funds_label=lbl("FUNDS  —",19,"ecd5ab");top.add_child(funds_label)
  influence_label=lbl("INFLUENCE  —",17,"81cfbe");top.add_child(influence_label)
@@ -195,7 +195,7 @@ func set_tool(k:String):
   notify("Found your nation first.");return
  tool=k;map_view.tool=k
  mode_label.text="Mode: "+(sim.BUILDINGS[k].name if sim.BUILDINGS.has(k) else "Command" if k=="expand" else k.capitalize())
- notify("Click a destination to commit troops. Enemy land opens a front after the truce." if k=="expand" else "Drag a facility here, or click your owned territory to place it." if sim.BUILDINGS.has(k) else "Click an opposing border point." if k=="contest" else "Select a point to inspect it.")
+ notify("Click land to start a spreading wave. Your HQ remains the center of your nation." if k=="expand" else "Drag a facility here, or click your owned territory to place it." if sim.BUILDINGS.has(k) else "Click an opposing border point." if k=="contest" else "Select a point to inspect it.")
  map_view.queue_redraw()
 func set_tab(t:String):
  tab=t;render_right()
@@ -211,7 +211,7 @@ func on_sector(id:int):
  selected=id;map_view.selected=id
  if not sim.founded:
   if sim.establish(0,id):
-   tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";set_speed(1);notify("Nation founded. Click land to commit troops; drag facilities onto your territory.")
+   tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";set_speed(1);notify("Nation founded. Click land to spread your border; drag facilities onto your territory.")
   else:notify("That area already belongs to a rival.")
  elif not sim.ending.is_empty():return
  elif tool=="expand":
@@ -281,7 +281,7 @@ func render_right():
  match tab:
   "sector":
    if selected<0:
-    detail_header("Found your government","Click neutral land to establish your HQ. Borders spread continuously.")
+    detail_header("Found your government","Click neutral land to establish your HQ. Choose an HQ; your territory expands in broad local waves.")
    else:
     var c=sim.cells[selected];var s=sim.world.sectors[selected]
     detail_header("Territory",s.region)
@@ -292,7 +292,7 @@ func render_right():
     if not c.job.is_empty():right_box.add_child(text_block("Constructing: %s  ·  %d days" % [sim.BUILDINGS[c.job.kind].name,maxi(0,int(c.job.end)-sim.day)],14,"edc184"))
     if not c.contest.is_empty():right_box.add_child(text_block("Territorial contest in progress.",14,"f88a86"))
     if c.owner==-1 and sim.founded:
-     right_box.add_child(text_block("Click a destination in Expand mode. The border grows automatically."))
+     right_box.add_child(text_block("Click neutral land to commit reserves to a spreading local front."))
     elif c.owner==0:
      right_box.add_child(text_block("Drag facilities from the bottom palette to any open area you control."))
      right_box.add_child(text_block("Owned area: %.1f%% of the map" % sim.territory_percent(0),14,"edc184"))
@@ -362,7 +362,7 @@ func show_setup():
  mode_choice=OptionButton.new();mode_choice.add_item("Story campaign");mode_choice.add_item("Sandbox");overlay_box.add_child(mode_choice)
  button(overlay_box,"Begin · choose headquarters",func():
   sim.reset(start_name.text,colors[color_choice.selected],difficulty_choice.selected,mode_choice.selected==1,Time.get_ticks_usec());selected=-1;map_view.selected=-1;tab="sector";tool="expand";map_view.tool=tool;mode_label.text="Found your nation";close_overlay();notify("Choose any vacant area to found your nation.");set_commit(sim.commit_percent);refresh())
- if FileAccess.file_exists("user://tld_save_v04.json") or FileAccess.file_exists("user://tld_save_v03.json"):button(overlay_box,"Continue saved campaign",load_game)
+ if FileAccess.file_exists("user://tld_save_v042.json") or FileAccess.file_exists("user://tld_save_v04.json") or FileAccess.file_exists("user://tld_save_v03.json"):button(overlay_box,"Continue saved campaign",load_game)
  if sim.founded:button(overlay_box,"Return to current game",func():close_overlay();set_speed(last_speed))
 func show_story():
  if sim.pending_story<0:return
@@ -377,13 +377,13 @@ func show_end():
  button(overlay_box,"Export playtest feedback",export_feedback)
 func save_game()->bool:
  if not sim.founded:notify("Found a nation before saving.");return false
- var file=FileAccess.open("user://tld_save_v04.json",FileAccess.WRITE)
+ var file=FileAccess.open("user://tld_save_v042.json",FileAccess.WRITE)
  if file==null:notify("Save failed.");return false
  file.store_string(JSON.stringify(sim.snapshot()));file.flush()
  var ok=file.get_error()==OK;file.close()
  notify("Saved campaign locally." if ok else "Save failed.");return ok
 func load_game():
- var path="user://tld_save_v04.json" if FileAccess.file_exists("user://tld_save_v04.json") else "user://tld_save_v03.json"
+ var path="user://tld_save_v042.json" if FileAccess.file_exists("user://tld_save_v042.json") else "user://tld_save_v04.json" if FileAccess.file_exists("user://tld_save_v04.json") else "user://tld_save_v03.json"
  if not FileAccess.file_exists(path):notify("No saved campaign found.");return
  var data=JSON.parse_string(FileAccess.get_file_as_string(path))
  if not data is Dictionary or not sim.restore(data):notify("Incompatible save.");return
@@ -398,7 +398,7 @@ func export_feedback():
 func _process(delta:float):
  if speed>0 and sim.founded and overlay==null:
   expand_accumulator+=delta*speed
-  if expand_accumulator>=0.26:
+  if expand_accumulator>=0.18:
    expand_accumulator=0.0
    var prior=sim.expansion_message
    var count=sim.expansion_step(3)

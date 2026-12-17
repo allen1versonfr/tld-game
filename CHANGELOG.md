@@ -1,3 +1,10 @@
+## v0.4.2 — Broad territorial waves and higher-resolution map
+
+- Expansion and conflict consume reserves in compact local frontier bands instead of shortest-path strips; a click biases direction, and a wave continues until its reserves or local frontier run out.
+- 96×60 ownership resolution (5,760 invisible points), corrected geographic aspect ratio, closer-zoom place names and reference scale bar. The existing D.C. metro extent and HQ mechanic are retained.
+- Migrates original 64×40 saves, preserving faction ownership, facilities, HQs and eligible operations. Saves use a separate local filename to preserve the older original.
+- Release pipeline checks the public manifest and compressed package download endpoints.
+
 ## v0.4.1 — Reliable update delivery
 
 - New compact ZIP update package with a versioned SHA-256 manifest and legacy full-executable fallback.

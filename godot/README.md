@@ -1,23 +1,23 @@
-# The Last Doctrine — native v0.4.1
+# The Last Doctrine — native v0.4.2
 
 A standalone Windows Godot 4.8 (GDScript) single-player strategy playtest set in a fictional alternate future on the Washington metropolitan map.
 
 ## Play
 - Download The_Last_Doctrine.exe from the GitHub release, then run it. No Godot installation is required.
 - Found your government by clicking unoccupied land. Command mode is the default.
-- Select a commitment percentage (20–100%) and click any connected neutral destination. An operation spends committed fictional troop reserves as its border expands. The destination, remaining reserves, and movement are visible on the map. Click a second destination to create another operation, up to four simultaneously. Clicking the same target reinforces that operation.
+- Select a commitment percentage (20–100%) and click any connected neutral destination. An operation spends committed fictional troop reserves across a broad, connected local front. The click biases the wave in that direction; the wave keeps spreading until its reserves or accessible frontier run out. The front and remaining committed reserves are visible on the map. Click a second destination to create another operation, up to four simultaneously. Clicking the same target reinforces that operation.
 - Click rival territory after the opening truce to start a continuous territorial contest, if you have a connected route and are not allied. Committed reserves are spent as territory changes hands; newly conquered ground stabilizes over four game days before new construction is available. Recall an individual operation from the operations panel or all with Esc. Unspent troops return to reserves.
 - Drag buildings from the bottom palette onto open owned ground, or select a facility and click the map. Costs increase as more of that facility are built. Civic hubs raise reserve capacity and recruitment rate; industry increases income; research and abstract strategic projects remain available.
 - Right/middle drag pans, scroll zooms, Space pauses/resumes and 1/2/3 select speeds. C returns to command mode and I inspects territory. Panels hides or reveals the sidebar.
 - AI nations expand, invest, compete, and offer accords. Offers can be accepted or declined. Optional campaign archive dispatches do not automatically interrupt gameplay.
 - The game checks a compact release manifest from public GitHub Releases, falling back to the GitHub API. Click Updates, Download, then Save and install update. The updater shows progress and transfer speed, downloads a compressed ZIP where available, verifies the ZIP and executable SHA-256 digests/sizes, and waits for a Windows installer acknowledgment before closing. The installer retries temporary locks, retains a backup and records a log. Use Update folder or Open Releases if the game is in a non-writable folder. No token needed. If upgrading from a broken legacy updater, download v0.4.1 directly once.
-- Existing v0.3 saves can be loaded with fresh reserve defaults. v0.4 saves use a separate file, retaining v0.3 backups. Active operations persist across v0.4 saves.
+- Existing v0.3 saves can be loaded with fresh reserve defaults. v0.4.2 migrates 64×40 saves to 96×60 ownership resolution, preserving HQ and facilities, and uses a separate local save file. Active operations persist.
 
 ## Scope
-Five AI nations, continuous national borders over 2,560 invisible simulation points, shared troop-reserve operations, construction, diplomacy, research, local saves, a campaign with original lore and sandbox mode. The strategic crisis system remains deliberately abstract. v0.4 is an early playtest with adjustable pacing rather than a finished balance model.
+Five AI nations, continuous national borders over 5,760 invisible simulation points, shared troop-reserve operations, construction, diplomacy, research, local saves, a campaign with original lore and sandbox mode. The strategic crisis system remains deliberately abstract. v0.4.2 is an early playtest with adjustable pacing rather than a finished balance model.
 
 ## Geography
-D.C., Northern Virginia and Maryland geography with the official DC GIS boundary and generalized river lines. Gameplay territory points are fictional; no real facility, parcel or target data is included.
+D.C., Northern Virginia and Maryland geography with the official DC GIS boundary and generalized river lines, approximate broad-area place labels at closer zoom, and a reference distance scale. The geographic extent is unchanged; this is not a street-level GIS basemap. Gameplay territory points are fictional; no real facility, parcel or target data is included.
 Sources: https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/DC_Basemap/MapServer/0 and https://planning.dc.gov/sites/default/files/dc/sites/op/publication/attachments/06_EP_small.pdf
 
 ## Development

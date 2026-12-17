@@ -1,9 +1,10 @@
 extends RefCounted
 ## Geographic backdrop is generalized and political sectors are entirely fictional.
 const WIDTH = 1080.0
-const HEIGHT = 682.0
-const COLS = 64
-const ROWS = 40
+const HEIGHT = 670.0
+const COLS = 96
+const ROWS = 60
+const MAP_WIDTH_KM=48.5
 const LAND = Rect2(-77.30, 38.765, 0.56, 0.27)
 const RIVER = [
  Vector2(-77.30,39.008), Vector2(-77.25,38.993), Vector2(-77.21,38.968),
@@ -17,6 +18,13 @@ const ANACOSTIA = [
  Vector2(-76.938,38.947), Vector2(-76.958,38.93), Vector2(-76.968,38.909),
  Vector2(-76.967,38.892), Vector2(-76.976,38.881), Vector2(-76.991,38.867),
  Vector2(-77.009,38.865), Vector2(-77.03,38.861), Vector2(-77.044,38.853)
+]
+const PLACE_LABELS=[
+ ["VIENNA",-77.265,38.900],["TYSONS",-77.228,38.918],["FALLS CHURCH",-77.171,38.883],
+ ["ARLINGTON",-77.090,38.881],["ALEXANDRIA",-77.046,38.806],
+ ["BETHESDA",-77.101,38.984],["SILVER SPRING",-77.027,38.991],
+ ["COLLEGE PARK",-76.937,38.989],["BOWIE",-76.780,38.951],
+ ["HYATTSVILLE",-76.946,38.955],["SEAT PLEASANT",-76.910,38.896]
 ]
 var sectors: Array = []
 var boundary = PackedVector2Array()

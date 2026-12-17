@@ -62,3 +62,13 @@ jobs:
             exit 0
           fi
           gh release create "$tag" build/The_Last_Doctrine.exe build/The_Last_Doctrine_Windows.zip build/tld-update.json --target "$GITHUB_SHA" --title "The Last Doctrine $tag" --generate-notes
+      - name: Verify public update download endpoints
+        run: |
+          version=$(sed -n 's/^config\/version="\([0-9.]*\)"/\1/p' godot/project.godot)
+          tag="v$version"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases"
+          curl --fail --location --retry 5 --retry-delay 3 --retry-all-errors --max-time 90 "$base/latest/download/tld-update.json" -o /tmp/tld-update.json
+          cmp build/tld-update.json /tmp/tld-update.json
+          curl --fail --location --retry 5 --retry-delay 3 --retry-all-errors --max-time 180 "$base/download/$tag/The_Last_Doctrine_Windows.zip" -o /tmp/tld-update.zip
+          expected=$(sha256sum build/The_Last_Doctrine_Windows.zip | cut -d' ' -f1)
+          printf '%s  /tmp/tld-update.zip\n' "$expected" | sha256sum --check
