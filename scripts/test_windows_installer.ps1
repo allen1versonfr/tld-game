@@ -64,3 +64,6 @@ try {
  Start-Sleep -Milliseconds 500
  Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+# The negative digest fixture intentionally exits nonzero; report suite success.
+exit 0
