@@ -128,6 +128,47 @@ func run():
  check(closewave.start_front(0,close_target,75),"near frontier click starts wave")
  for i in range(3):closewave.expansion_step(3)
  check(closewave.cells[close_target].owner==0 and not closewave.player_fronts().is_empty(),"wave keeps naturally spreading after clicked point is claimed")
+ # The displayed building effects must match the simulation.
+ var economy=Sim.new();economy.reset("Facility test","63c9b1",1,true,53);economy.establish(0,0)
+ var open=economy.owned(0).filter(func(id):return economy.cells[id].buildings.is_empty())
+ check(economy.build_issue(0,open[0],"program").contains("Strategic Program"),"research prerequisite explained")
+ economy.factions[0].funds=0
+ check(economy.build_issue(0,open[0],"industry").contains("Need $"),"shortfall explained")
+ check(economy.build_issue(0,0,"industry").contains("already has"),"occupied location explained")
+ check(economy.build_issue(0,economy.factions[1].hq,"industry").contains("control"),"foreign location explained")
+ economy.cells[open[0]].settle_until=economy.day+3
+ check(economy.build_issue(0,open[0],"industry").contains("stabilizes"),"settling location explained")
+ economy.cells[open[0]].settle_until=0
+ economy.factions[0].funds=10000;economy.factions[0].research=1000
+ check(economy.research(0,"deterrence"),"unlock deterrence bureau")
+ var initial_inc=economy.income(0)
+ var initial_cap=economy.troop_capacity(0);var initial_regen=economy.troop_regen(0)
+ var guard_id=int(open[3])
+ var guard_neighbor=int(economy.world.sectors[guard_id].neighbors.filter(func(id):return economy.cells[id].owner==0)[0])
+ var original_defense=economy.strength(0,guard_id);var neighboring_defense=economy.strength(0,guard_neighbor)
+ var kinds=["industry","lab","civic","guard","shield","program"]
+ for idx in kinds.size():
+  var kind=kinds[idx];var price=economy.build_cost(0,kind);var balance=int(economy.factions[0].funds)
+  check(economy.build(0,open[idx],kind),"construct "+kind)
+  check(int(economy.factions[0].funds)==balance-price,"charge listed price "+kind)
+  check(economy.build_issue(0,open[idx],kind).contains("in progress"),"construction feedback "+kind)
+  check(economy.building_progress(open[idx],0.5)>0 and economy.building_progress(open[idx],0.5)<1,"progress "+kind)
+  check(economy.build_cost(0,kind)>price,"queued building affects next price "+kind)
+ for i in range(3):economy.tick()
+ for kind in kinds:check(economy.building_count(0,kind)==(2 if kind=="industry" else 1),"completed "+kind)
+ var new_inc=economy.income(0)
+ check(new_inc.funds-initial_inc.funds==9,"industry adds listed dollars")
+ check(new_inc.research-initial_inc.research==3,"lab adds listed research")
+ check(new_inc.influence-initial_inc.influence==2,"civic adds listed influence")
+ check(economy.troop_capacity(0)-initial_cap==1260 and economy.troop_regen(0)-initial_regen==110,"civic and guard add listed soldier capacity and recruitment")
+ check(economy.strength(0,guard_id)-original_defense==2 and economy.strength(0,guard_neighbor)-neighboring_defense==1,"garrison local and neighboring defense")
+ economy.set_rel(0,1,"war",10);economy.factions[1].stock=1;economy.factions[1].influence=100
+ var pre_challenge_funds=int(economy.factions[0].funds);var pre_challenge_stability=float(economy.factions[0].stability)
+ check(economy.strategic_challenge(1,0),"shield crisis exercise")
+ check(pre_challenge_funds-int(economy.factions[0].funds)==42 and is_equal_approx(pre_challenge_stability-float(economy.factions[0].stability),3),"shield mitigates dollars and stability damage")
+ check(economy.neutral_soldier_cost(0)==6,"default neutral soldier cost")
+ economy.research(0,"admin");economy.research(0,"admin")
+ check(economy.neutral_soldier_cost(0)==5,"civic administration reduces soldier cost")
  var storytest=Sim.new();storytest.reset("Story","63c9b1",1,false,12);storytest.establish(0,0);storytest.day=17;storytest.tick()
  check(storytest.pending_story==0,"story queued at day 18")
  storytest.tick();check(storytest.day==19,"story does not pause gameplay")
@@ -153,9 +194,14 @@ func run():
  check(not main.map_view._can_drop_data(screen,{"type":"building","kind":"industry"}),"reject occupied construction")
  main.refresh()
  await process_frame
- for t in ["sector","research","diplomacy","doctrine","campaign","archive"]:
+ for t in ["sector","buildings","research","diplomacy","doctrine","campaign","archive"]:
   main.set_tab(t)
   await process_frame
+ check(main.funds_label.text.begins_with("DOLLARS  $") and main.troop_label.text.begins_with("SOLDIERS"),"new resource labels")
+ for kind in main.sim.BUILDINGS:
+  check(main.build_cards[kind].text.contains("$") and main.build_cards[kind].text.contains(main.sim.BUILDINGS[kind].short),"building card shows cost and effect "+kind)
+ main.show_building_guide()
+ check(main.tab=="buildings" and main.right_panel.visible,"building guide available")
  main.set_speed(2)
  check(main.speed==2,"UI speed control")
  check(main.map_panel.size.x>main.right_panel.size.x,"map-first layout")
@@ -163,10 +209,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.4.3"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.4.2") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.4.4"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.4.3") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.4.3"
+ var tag="v0.4.4"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -184,17 +230,17 @@ func run():
  archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
  var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
  var sha=FileAccess.get_sha256(fixture)
- var manifest={"schema":1,"tag":"v0.4.3","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ var manifest={"schema":1,"tag":"v0.4.4","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
  check(u.parse_manifest(manifest),"valid compressed manifest")
  check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
- check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.4.3/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.4.4/"+u.PACKAGE,"package uses fixed trusted URL")
  check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
  check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
  check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
  check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
  manifest.package.name="../evil.zip"
  check(not u.parse_manifest(manifest),"reject unexpected package path")
- manifest.package.name=u.PACKAGE;manifest.tag="v0.4.2"
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.4.3"
  check(not u.parse_manifest(manifest),"reject current version manifest")
  var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
  check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")

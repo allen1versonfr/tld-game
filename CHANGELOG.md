@@ -1,3 +1,11 @@
+## v0.4.3 — Construction clarity and terminology
+
+- Dollars ($) and soldiers replace funds and reserve terminology in the interface, with existing save keys preserved.
+- Every construction card shows price, time and benefit; add a detailed building guide, live placement validity and exact rejection reasons.
+- Show construction progress and completion feedback; the command tool returns after placement.
+- Building data and effects agree. Garrison supports adjacent owned points; Civic Administration level 2 reduces neutral soldier cost.
+- Maintained project roadmap, development handoff, and Claude Code instructions in the repository.
+
 ## v0.4.2 — Broad territorial waves and higher-resolution map
 
 - Expansion and conflict consume reserves in compact local frontier bands instead of shortest-path strips; a click biases direction, and a wave continues until its reserves or local frontier run out.

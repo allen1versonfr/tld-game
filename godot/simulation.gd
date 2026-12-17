@@ -8,21 +8,22 @@ const FACTIONS = [
  {"name":"Solenne League","color":"b79be4","trait":"Researcher"},
  {"name":"Marrow Accord","color":"94ba68","trait":"Diplomat"}
 ]
+# Player-facing effects and mechanics share the same data.
 const BUILDINGS = {
- "industry":{"name":"Industry","icon":"I","cost":65,"days":2,"detail":"+5 funds / day"},
- "lab":{"name":"Laboratory","icon":"R","cost":75,"days":3,"detail":"+3 research / day"},
- "civic":{"name":"Civic hub","icon":"C","cost":55,"days":2,"detail":"+2 influence / day and more recruit capacity"},
- "guard":{"name":"Garrison","icon":"G","cost":60,"days":2,"detail":"Strengthens nearby contested ground"},
- "shield":{"name":"Shield network","icon":"S","cost":95,"days":3,"detail":"Absorbs rival strategic pressure"},
- "program":{"name":"Deterrence bureau","icon":"D","cost":110,"days":3,"detail":"Enables abstract strategic projects"}
+ "industry":{"name":"Industry","icon":"I","cost":65,"days":2,"cash":9,"short":"+$9/day","detail":"Generates $9 every game day. Build industry to finance your next facilities."},
+ "lab":{"name":"Laboratory","icon":"R","cost":75,"days":3,"research":3,"short":"+3 research/day","detail":"Produces 3 research points per game day for the Research branches."},
+ "civic":{"name":"Civic hub","icon":"C","cost":55,"days":2,"influence":2,"capacity":1100,"recruit":110,"short":"+1,100 soldier cap","detail":"Increases the soldier capacity by 1,100, recruits 110 additional soldiers per day, and produces 2 influence per day."},
+ "guard":{"name":"Garrison","icon":"G","cost":60,"days":2,"capacity":160,"defense":2,"adjacent_defense":1,"short":"Local defense + soldiers","detail":"Adds 160 to soldier capacity, strengthens its own ground by 2 defense, and adds 1 defense to each neighboring owned point."},
+ "shield":{"name":"Shield network","icon":"S","cost":95,"days":3,"mitigation":18,"short":"Crisis protection","detail":"Reduces the dollar loss from a rival strategic challenge by $18 per shield (minimum $10 loss). Having at least one also reduces stability damage."},
+ "program":{"name":"Deterrence bureau","icon":"D","cost":110,"days":3,"short":"Unlocks strategic projects","detail":"Allows commissioning fictional strategic assets in the Doctrine panel. Requires Strategic Program research level 1; a project costs $90 and 24 research."}
 }
 const TECH = [
- ["Infrastructure","industry","More funds per day"],
- ["Civic administration","admin","Cheaper territorial claims"],
- ["Research network","science","More research per day"],
- ["Civil resilience","defense","Increased sector strength"],
- ["Strategic program","deterrence","Unlocks deterrence bureau"],
- ["Accord protocols","accord","Reduces escalation on research"]
+ ["Infrastructure","industry","+$3 per day per level"],
+ ["Civic administration","admin","+1 influence per day per level; level 2 reduces neutral expansion's soldier cost"],
+ ["Research network","science","+2 research per day per level"],
+ ["Civil resilience","defense","+1 territorial defense per level"],
+ ["Strategic program","deterrence","Level 1 unlocks the deterrence bureau"],
+ ["Accord protocols","accord","Each level reduces escalation by 5 points"]
 ]
 const STORY = [
  {"day":18,"title":"The first charter","body":"The emergency regional assembly has asked your new faction to publish its founding charter. Will you share it openly or prioritize research?"},
@@ -51,6 +52,7 @@ var owned_cache:Array = []
 var territory_revision=0
 var expansion_target=-1
 var expansion_message=""
+var order_error=""
 var fronts:Array=[]
 var next_front_id=1
 var commit_percent=35
@@ -83,7 +85,7 @@ func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, 
  day = 1; tension = 6; difficulty = level; founded = false; sandbox = is_sandbox; ending = ""; pending_story = -1; story_index=0;story_choices.clear()
  stats = {"claims":0,"builds":0,"research":0,"contests":0,"accords":0,"projects":0}
  events.clear(); factions.clear(); cells.clear(); relations.clear()
- owned_cache=[[],[],[],[],[],[]];expansion_target=-1;expansion_message="";fronts.clear();offers.clear();next_front_id=1;commit_percent=35;territory_revision+=1
+ owned_cache=[[],[],[],[],[],[]];expansion_target=-1;expansion_message="";fronts.clear();offers.clear();order_error="";next_front_id=1;commit_percent=35;territory_revision+=1
  for f in FACTIONS:
   factions.append({"name":f.name,"color":f.color,"trait":f.trait,"funds":250,"troops":2200,"influence":68,"research":32,"stability":76.0,"tech":{"industry":0,"admin":0,"science":0,"defense":0,"deterrence":0,"accord":0},"stock":0,"project_end":0,"hq":-1,"actions":0})
  factions[0].name=name_text.strip_edges().left(32) if not name_text.strip_edges().is_empty() else "Your Republic"
@@ -156,9 +158,9 @@ func settled_area(n:int)->int:
   if int(cells[id].get("settle_until",0))<=day:count+=1
  return count
 func troop_capacity(n:int)->int:
- return 3000+roundi(settled_area(n)/DENSITY_SCALE*65)+building_count(n,"civic")*1100+building_count(n,"guard")*160
+ return 3000+roundi(settled_area(n)/DENSITY_SCALE*65)+building_count(n,"civic")*BUILDINGS.civic.capacity+building_count(n,"guard")*BUILDINGS.guard.capacity
 func troop_regen(n:int)->int:
- return 180+roundi(settled_area(n)/DENSITY_SCALE*3)+building_count(n,"civic")*110
+ return 180+roundi(settled_area(n)/DENSITY_SCALE*3)+building_count(n,"civic")*BUILDINGS.civic.recruit
 func committed(n:int)->int:
  var count=0
  for f in fronts:
@@ -173,9 +175,9 @@ func build_cost(n:int,kind:String)->int:
 func income(n:int)->Dictionary:
  var v=factions[n]
  var territory=owned(n)
- var funds=12+settled_area(n)/DENSITY_SCALE/8.0+building_count(n,"industry")*9+v.tech.industry*3
- var research=1+building_count(n,"lab")*3+v.tech.science*2
- var influence=1+territory.size()/AREA_UNIT/3+building_count(n,"civic")*2+v.tech.admin
+ var funds=12+settled_area(n)/DENSITY_SCALE/8.0+building_count(n,"industry")*BUILDINGS.industry.cash+v.tech.industry*3
+ var research=1+building_count(n,"lab")*BUILDINGS.lab.research+v.tech.science*2
+ var influence=1+territory.size()/AREA_UNIT/3+building_count(n,"civic")*BUILDINGS.civic.influence+v.tech.admin
  for r in relations[n]:
   if r.status=="accord":funds+=5;influence+=1
  var scale=1.0 if n==0 else [0.85,1.0,1.18][difficulty]
@@ -234,21 +236,27 @@ func select_anchor(n:int,target:int,enemy:int)->int:
   if score_value<closest:closest=score_value;best=id
  return best
 func reachable_front(n:int,target:int,enemy:int)->bool:return select_anchor(n,target,enemy)>=0
+func reject_order(n:int,text:String)->bool:
+ if n==0:order_error=text
+ return false
+func neutral_soldier_cost(n:int)->int:return NEUTRAL_COST-(1 if int(factions[n].tech.admin)>=2 else 0)
 func start_front(n:int,target:int,fraction:int)->bool:
- if not founded or not ending.is_empty() or target<0 or target>=cells.size():return false
+ if n==0:order_error=""
+ if not founded or not ending.is_empty() or target<0 or target>=cells.size():return reject_order(n,"Found your nation and select a valid area.")
  var enemy=int(cells[target].owner)
- if enemy==n:return false
+ if enemy==n:return reject_order(n,"You already control this land.")
  if enemy>=0:
-  if day<=OPENING_TRUCE or relations[n][enemy].status=="accord":return false
-  if relations[n][enemy].status!="war" and not can_pay(n,0,14):return false
+  if day<=OPENING_TRUCE:return reject_order(n,"Opening truce: conflicts unlock on day %d." % (OPENING_TRUCE+1))
+  if relations[n][enemy].status=="accord":return reject_order(n,"This nation has an accord with you.")
+  if relations[n][enemy].status!="war" and not can_pay(n,0,14):return reject_order(n,"Declaring conflict needs 14 influence.")
  var anchor=select_anchor(n,target,enemy)
- if anchor<0:return false
+ if anchor<0:return reject_order(n,"No connected frontier reaches this area.")
  var existing=fronts.filter(func(f):return int(f.owner)==n)
  var same=existing.filter(func(f):return int(f.target)==target and int(f.enemy)==enemy)
- if same.is_empty() and existing.size()>=MAX_FRONTS:return false
+ if same.is_empty() and existing.size()>=MAX_FRONTS:return reject_order(n,"Four operations are active. Recall one to start another.")
  var troops=mini(available_troops(n),roundi(available_troops(n)*clampi(fraction,10,100)/100.0))
- if troops<NEUTRAL_COST*3:return false
- if enemy>=0 and relations[n][enemy].status!="war" and not conflict(n,enemy):return false
+ if troops<neutral_soldier_cost(n)*3:return reject_order(n,"Not enough available soldiers. Recruit more or increase commitment.")
+ if enemy>=0 and relations[n][enemy].status!="war" and not conflict(n,enemy):return reject_order(n,"Conflict is not available.")
  factions[n].troops-=troops
  if not same.is_empty():
   same[0].troops+=troops
@@ -256,7 +264,7 @@ func start_front(n:int,target:int,fraction:int)->bool:
   fronts.append({"id":next_front_id,"owner":n,"target":target,"enemy":enemy,"troops":troops,"anchor":anchor,"last":anchor,"progress":0})
   next_front_id+=1
  if n==0:
-  expansion_message="Committed %d troops · %s" % [troops,"territory expansion" if enemy<0 else "border operation"]
+  expansion_message="Committed %d soldiers · %s" % [troops,"territory expansion" if enemy<0 else "border operation"]
   dispatch(expansion_message)
  sync_expansion_marker()
  return true
@@ -288,7 +296,7 @@ func wave_candidates(f:Dictionary,budget:int)->Array:
  return out
 func capture_front_point(f:Dictionary,id:int)->bool:
  var n=int(f.owner);var enemy=int(f.enemy)
- var cost=NEUTRAL_COST
+ var cost=neutral_soldier_cost(n)
  if enemy>=0:
   var defender=available_troops(enemy)
   var land=maxi(1,owned(enemy).size())
@@ -320,20 +328,38 @@ func expansion_step(budget:int=3)->int:
   for id in candidates:
    if int(cells[id].owner)!=enemy or not adjacent(n,id):continue
    if capture_front_point(f,id):grown+=1;captured+=1
-  if captured==0 or int(f.troops)<NEUTRAL_COST:
-   recall_front(int(f.id),"Reserves spent")
+  if captured==0 or int(f.troops)<neutral_soldier_cost(n):
+   recall_front(int(f.id),"Committed soldiers exhausted")
  sync_expansion_marker()
  return grown
-func can_build(n:int,id:int,kind:String)->bool:
- if id<0 or id>=cells.size() or not BUILDINGS.has(kind):return false
+func building_unlock_issue(n:int,kind:String)->String:
+ if not BUILDINGS.has(kind):return "Unknown facility."
+ if kind=="program" and int(factions[n].tech.deterrence)<1:return "Requires Strategic Program research level 1."
+ var cost=build_cost(n,kind)
+ if not can_pay(n,cost):
+  return "Need $%d more." % (cost-int(factions[n].funds))
+ return ""
+func build_issue(n:int,id:int,kind:String)->String:
+ if not BUILDINGS.has(kind):return "Unknown facility."
+ if id<0 or id>=cells.size():return "Choose land within the map."
  var c=cells[id]
- return c.owner==n and int(c.get("settle_until",0))<=day and c.job.is_empty() and c.buildings.is_empty() and (kind!="program" or factions[n].tech.deterrence>=1) and can_pay(n,build_cost(n,kind))
+ if int(c.owner)!=n:return "Build on land you control."
+ if int(c.get("settle_until",0))>day:return "Territory stabilizes in %d days." % (int(c.settle_until)-day)
+ if not c.job.is_empty():return "Construction already in progress."
+ if not c.buildings.is_empty():return "This spot already has a building."
+ return building_unlock_issue(n,kind)
+func can_build(n:int,id:int,kind:String)->bool:return build_issue(n,id,kind).is_empty()
+func building_progress(id:int,day_fraction:float=0.0)->float:
+ if id<0 or id>=cells.size() or cells[id].job.is_empty():return 0.0
+ var j=cells[id].job
+ var started=int(j.get("start",int(j.end)-int(BUILDINGS[j.kind].days)))
+ return clampf((day+day_fraction-started)/maxf(1.0,int(j.end)-started),0,1)
 func build(n:int,id:int,kind:String,position:Vector2=Vector2.INF)->bool:
  if not can_build(n,id,kind):return false
  var b=BUILDINGS[kind]
  pay(n,build_cost(n,kind))
  var pos=position if position.is_finite() and world.hit(position)==id else world.sectors[id].center
- cells[id].job={"kind":kind,"end":day+b.days,"owner":n,"position":[pos.x,pos.y]}
+ cells[id].job={"kind":kind,"start":day,"end":day+b.days,"owner":n,"position":[pos.x,pos.y]}
  factions[n].actions+=1
  if n==0:stats.builds+=1
  dispatch("%s started construction: %s." % [factions[n].name,b.name])
@@ -386,9 +412,12 @@ func ceasefire(n:int,m:int)->bool:
   if not c.contest.is_empty() and ((c.owner==n and c.contest.attacker==m) or (c.owner==m and c.contest.attacker==n)):c.contest={}
  dispatch("A regional ceasefire was agreed.");return true
 func strength(n:int,id:int)->int:
- return 1+cells[id].buildings.count("guard")*2+factions[n].tech.defense
+ var bonus=cells[id].buildings.count("guard")*BUILDINGS.guard.defense
+ for nb in world.sectors[id].neighbors:
+  if int(cells[nb].owner)==n:bonus+=cells[nb].buildings.count("guard")*BUILDINGS.guard.adjacent_defense
+ return 1+bonus+factions[n].tech.defense
 func contest(n:int,id:int)->bool:
- if id<0 or id>=cells.size() or int(cells[id].owner)<0:return false
+ if id<0 or id>=cells.size() or int(cells[id].owner)<0:return reject_order(n,"Choose rival territory.")
  return start_front(n,id,commit_percent if n==0 else 45)
 func project(n:int)->bool:
  var f=factions[n]
@@ -403,7 +432,7 @@ func strategic_challenge(n:int,m:int)->bool:
  if n==m or f.stock<=0 or relations[n][m].status!="war" or not pay(n,0,15):return false
  f.stock-=1
  var shield=building_count(m,"shield")
- var effect=maxi(10,60-shield*18)
+ var effect=maxi(10,60-shield*BUILDINGS.shield.mitigation)
  factions[m].funds=maxi(0,factions[m].funds-effect)
  factions[m].stability=maxf(0,factions[m].stability-(3 if shield>0 else 8))
  tension=minf(100,tension+12)
@@ -507,12 +536,15 @@ func tick():
   for k in inc:f[k]=mini(30000,int(f[k])+inc[k])
   f.troops=mini(maxi(0,troop_capacity(n)-committed(n)),int(f.troops)+troop_regen(n))
   if f.project_end>0 and day>=f.project_end:
-   f.project_end=0;f.stock+=1;tension=minf(100,tension+3);dispatch(f.name+" added a strategic reserve.")
+   f.project_end=0;f.stock+=1;tension=minf(100,tension+3);dispatch(f.name+" added a strategic asset.")
  for id in range(cells.size()):
   var c=cells[id]
   if int(c.settle_until)==day:territory_revision+=1
   if not c.job.is_empty() and day>=c.job.end:
-   if c.owner==c.job.owner:c.buildings.append(c.job.kind);c.positions.append(c.job.position)
+   if c.owner==c.job.owner:
+    var finished=str(c.job.kind)
+    c.buildings.append(finished);c.positions.append(c.job.position)
+    if int(c.owner)==0:dispatch(BUILDINGS[finished].name+" completed: "+BUILDINGS[finished].short+".")
    c.job={}
   if not c.contest.is_empty() and day>=c.contest.end:
    var a=c.contest.attacker;var b=c.owner;c.contest={}

@@ -1,0 +1,30 @@
+# The Last Doctrine — contributor handoff
+
+## Start here
+
+1. Read [ROADMAP.md](ROADMAP.md) for current product direction, prior user feedback, priorities, and acceptance gates. Check [CHANGELOG.md](CHANGELOG.md) and the latest GitHub stable release; the main branch may contain a pending release.
+2. Read [godot/README.md](godot/README.md) and inspect the native Godot source. Ali wants frequent **playable native Windows builds** and short feedback iterations, not another HTML prototype.
+3. Continue the next prioritized milestone or Ali's newest explicit feedback. Make small tested changes; do not wipe the repository, replace the engine, change the map extent blindly, or redesign the accepted broad-spreading/HQ mechanics without a reason.
+
+## Architecture
+
+- `godot/main.gd`: native scene UI, commands, construction, campaign panels, save/load.
+- `godot/simulation.gd`: authoritative deterministic game state; fictional factions, soldier pool and fronts, dollars, facilities, research, AI, diplomacy, crises, save schema/migrations.
+- `godot/world.gd`: 96×60 invisible ownership points, D.C. metro geographic extent and generalized labels/river data.
+- `godot/strategy_map.gd`: map drawing, smooth contours, zoom/pan, pointer and drag/drop, progress markers.
+- `godot/building_card.gd`: draggable facility control.
+- `godot/updater.gd`, `godot/updater/install.ps1`: GitHub release update checks, verified compressed packages, Windows handoff and backup.
+- `godot/tests/smoke.gd`: simulation/UI/legacy save/update-manifest tests. `scripts/test_windows_installer.ps1`: real Windows process replacement tests.
+- `.github/workflows/windows-release.yml`, `scripts/package_update.py`, `scripts/install_godot_ci.py`: build, tests, release assets and URL integrity checks.
+- Historical HTML prototype is not a maintained game.
+
+## Work rules
+
+- Keep frontend game native Godot 4.8 GDScript, Windows x64. The user plays on his PC. Use existing scripts and scenes.
+- Keep data-driven building descriptions aligned with real in-game effects; user-visible currency is dollars and manpower is soldiers, while internal legacy keys can remain unchanged.
+- Design original mechanics and presentation based on general genre principles. Fictional lore and factions; generalized real geography only. Do not reproduce a proprietary game's assets, text, map levels, or distinctive visual interface. Do not add real-world sensitive targets, realistic strike-planning features or attack detail.
+- Keep broad continuous local wave expansion and freely chosen HQ. No claim-per-tile confirmations. Keep the map's Washington metro extent unless Ali approves a larger map.
+- Balance performance and readability rather than adding complexity for its own sake. Update automated tests with mechanics changes and include a migration test when changing saves.
+- Preserve old working releases, user saves, updater verification and backup safeguards. Do not commit tokens, user recordings, local caches, logs, generated binaries or personal data.
+- Keep ROADMAP.md, README and CHANGELOG.md current with new playtest feedback, implemented changes and future milestones; explicitly distinguish planned, in-source and published features.
+- When a new stable release is requested, bump the project, export and updater versions consistently. Use the existing release workflow on main after tests. Confirm the action and release actually complete before announcing a playable version; report untested Windows GUI behavior honestly.

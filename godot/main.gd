@@ -43,6 +43,8 @@ var overlay_type=""
 var speed_buttons=[]
 var fraction_buttons=[]
 var build_cards={}
+var build_info_label:Label
+var hovered_building=""
 var troop_label:Label
 var truce_label:Label
 var front_box:VBoxContainer
@@ -96,9 +98,9 @@ func _ready():
  var root=vbox(margin,8)
  var header=panel(root)
  var top=hbox(header,18)
- var brand=vbox(top,1);brand.add_child(lbl("THE LAST DOCTRINE",22,"ecd5ab"));brand.add_child(lbl("CAPITAL REGION  /  PLAYTEST 0.4.2",10,"92a7aa"))
+ var brand=vbox(top,1);brand.add_child(lbl("THE LAST DOCTRINE",22,"ecd5ab"));brand.add_child(lbl("CAPITAL REGION  /  PLAYTEST 0.4.3",10,"92a7aa"))
  var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;top.add_child(spacer)
- funds_label=lbl("FUNDS  —",19,"ecd5ab");top.add_child(funds_label)
+ funds_label=lbl("DOLLARS  —",19,"ecd5ab");top.add_child(funds_label)
  influence_label=lbl("INFLUENCE  —",17,"81cfbe");top.add_child(influence_label)
  research_label=lbl("RESEARCH  —",17,"b8a7df");top.add_child(research_label)
  button(top,"Save",save_game);button(top,"Load",load_game);button(top,"New",show_setup)
@@ -124,7 +126,7 @@ func _ready():
  button(map_header,"Panels",toggle_sidebar)
  map_view=StrategyMap.new();map_view.sim=sim;map_view.size_flags_vertical=Control.SIZE_EXPAND_FILL;map_view.custom_minimum_size=Vector2(350,350);map_box.add_child(map_view);map_view.sector_clicked.connect(on_sector);map_view.building_placed.connect(on_building_placed)
  var command=hbox(map_box,6)
- troop_label=lbl("RESERVES —",14,"a6dbc5");troop_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL;command.add_child(troop_label)
+ troop_label=lbl("SOLDIERS —",14,"a6dbc5");troop_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL;command.add_child(troop_label)
  command.add_child(lbl("COMMIT",11,"a0b8b8"))
  for pct in [20,35,50,75,100]:
   var b=button(command,str(pct)+"%",func():set_commit(pct));fraction_buttons.append(b);b.custom_minimum_size.x=42
@@ -134,10 +136,17 @@ func _ready():
   var k=kind
   var card=BuildingCard.new()
   card.kind=k;card.display_name=sim.BUILDINGS[k].name;card.marker=sim.BUILDINGS[k].icon
-  card.text=sim.BUILDINGS[k].name+"\n"+str(sim.BUILDINGS[k].cost)+" F"
-  card.add_theme_font_size_override("font_size",13);card.custom_minimum_size.y=47;card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  card.text=sim.BUILDINGS[k].name+"\n$"+str(sim.BUILDINGS[k].cost)+" · "+str(sim.BUILDINGS[k].days)+"d\n"+sim.BUILDINGS[k].short
+  card.add_theme_font_size_override("font_size",13);card.custom_minimum_size.y=68;card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
   card.tooltip_text=sim.BUILDINGS[k].detail+" — drag onto your territory"
-  card.pressed.connect(func():set_tool(k));construction.add_child(card);build_cards[k]=card
+  card.pressed.connect(func():set_tool(k))
+  card.mouse_entered.connect(func():hovered_building=k;refresh_build_info())
+  card.mouse_exited.connect(func():hovered_building="";refresh_build_info())
+  construction.add_child(card);build_cards[k]=card
+ var build_info_row=hbox(map_box,8)
+ build_info_label=text_block("Drag a building onto your territory, or select it and click an open spot.",12,"b7cbc8")
+ build_info_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL;build_info_label.custom_minimum_size.y=32;build_info_row.add_child(build_info_label)
+ button(build_info_row,"Building guide",show_building_guide)
  notice=text_block("Found your nation on neutral land. Right-drag to pan • scroll to zoom.",12,"b7cbc8");map_box.add_child(notice)
  right_panel=panel(middle,292);var right_layout=vbox(right_panel,6)
  right_layout.add_child(lbl("ACTIVE OPERATIONS",12,"e2c696"))
@@ -176,7 +185,7 @@ func refresh_orders():
  var signature=",".join(ids)
  if signature!=order_signature or front_box.get_child_count()==0:
   order_signature=signature;clear(front_box);front_labels.clear()
-  if owned_fronts.is_empty():front_box.add_child(lbl("No troops committed",12,"91a9aa"))
+  if owned_fronts.is_empty():front_box.add_child(lbl("No soldiers committed",12,"91a9aa"))
   for f in owned_fronts:
    var row=hbox(front_box,5);var fid=int(f.id)
    var l=lbl("",12,"c8ded8");l.size_flags_horizontal=Control.SIZE_EXPAND_FILL;row.add_child(l);front_labels[fid]=l
@@ -184,7 +193,7 @@ func refresh_orders():
  for f in owned_fronts:
   var fid=int(f.id)
   if front_labels.has(fid):
-   front_labels[fid].text="%s · %d" % ["Expansion" if int(f.enemy)<0 else sim.factions[int(f.enemy)].name.left(12),int(f.troops)]
+   front_labels[fid].text="%s · %s soldiers" % ["Expansion" if int(f.enemy)<0 else sim.factions[int(f.enemy)].name.left(10),format_number(int(f.troops))]
 func set_speed(s:int):
  if overlay!=null or not sim.founded or not sim.ending.is_empty():s=0
  speed=s
@@ -192,38 +201,66 @@ func set_speed(s:int):
  for i in range(speed_buttons.size()):speed_buttons[i].modulate=Color("e7bd78") if [0,1,2,4][i]==s else Color.WHITE
 func set_tool(k:String):
  if not sim.founded:
-  notify("Found your nation first.");return
+  notify("Found your nation first.",true);return
  tool=k;map_view.tool=k
  mode_label.text="Mode: "+(sim.BUILDINGS[k].name if sim.BUILDINGS.has(k) else "Command" if k=="expand" else k.capitalize())
- notify("Click land to start a spreading wave. Your HQ remains the center of your nation." if k=="expand" else "Drag a facility here, or click your owned territory to place it." if sim.BUILDINGS.has(k) else "Click an opposing border point." if k=="contest" else "Select a point to inspect it.")
+ notify("Click land to start a spreading wave. Your HQ remains the center of your nation." if k=="expand" else "Select open owned land for "+sim.BUILDINGS[k].name+"." if sim.BUILDINGS.has(k) else "Click an opposing border point." if k=="contest" else "Select a point to inspect it.")
+ if sim.BUILDINGS.has(k):
+  var issue=sim.building_unlock_issue(0,k)
+  if not issue.is_empty():notify(issue,true)
+ refresh_build_info()
  map_view.queue_redraw()
 func set_tab(t:String):
  tab=t;render_right()
-func notify(txt:String):
- notice.text=txt
-func stop_expansion():
- sim.cancel_expansion();notify("All operations recalled. Unspent troops returned.");refresh()
-func on_building_placed(id:int,kind:String):
+func notify(txt:String,is_error:bool=false):
+ notice.text=txt;notice.add_theme_color_override("font_color",Color("f4a39b") if is_error else Color("b7cbc8"))
+func format_number(value:int)->String:
+ var raw=str(absi(value));var result=""
+ for i in range(raw.length()):
+  if i>0 and (raw.length()-i)%3==0:result+=","
+  result+=raw[i]
+ return ("-" if value<0 else "")+result
+func build_card_text(k:String)->String:
+ var b=sim.BUILDINGS[k]
+ return "%s\n$%s · %dd\n%s" % [b.name,format_number(sim.build_cost(0,k)),int(b.days),b.short]
+func refresh_build_info():
+ if build_info_label==null:return
+ var k=hovered_building if sim.BUILDINGS.has(hovered_building) else tool
+ if not sim.BUILDINGS.has(k):
+  build_info_label.text="Drag a building onto your territory, or select it and click an open spot."
+  build_info_label.add_theme_color_override("font_color",Color("b7cbc8"));return
+ var b=sim.BUILDINGS[k];var issue=sim.building_unlock_issue(0,k)
+ build_info_label.text="%s · $%s · %d days — %s%s" % [b.name,format_number(sim.build_cost(0,k)),int(b.days),b.detail,"  "+issue if not issue.is_empty() else ""]
+ build_info_label.add_theme_color_override("font_color",Color("e7b6a1") if not issue.is_empty() else Color("cfe5dc"))
+func show_building_guide():
+ right_panel.visible=true;set_tab("buildings")
+func complete_placement(id:int,kind:String):
  selected=id;map_view.selected=id;tab="sector"
- notify(sim.BUILDINGS[kind].name+" construction started.")
+ tool="expand";map_view.tool=tool;mode_label.text="Mode: Command"
+ notify("%s construction started · ready in %d days." % [sim.BUILDINGS[kind].name,int(sim.BUILDINGS[kind].days)])
  refresh()
+
+func stop_expansion():
+ sim.cancel_expansion();notify("All operations recalled. Remaining soldiers returned.");refresh()
+func on_building_placed(id:int,kind:String):
+ complete_placement(id,kind)
 func on_sector(id:int):
  selected=id;map_view.selected=id
  if not sim.founded:
   if sim.establish(0,id):
    tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";set_speed(1);notify("Nation founded. Click land to spread your border; drag facilities onto your territory.")
-  else:notify("That area already belongs to a rival.")
+  else:notify("That area already belongs to a rival.",true)
  elif not sim.ending.is_empty():return
  elif tool=="expand":
   if sim.begin_expansion(id):notify(sim.expansion_message)
   elif sim.cells[id].owner==0:notify("Owned territory. Drag a building onto it or select a new neutral destination.")
-  else:notify("Order unavailable: check route, troops, opening truce or existing accord.")
+  else:notify(sim.order_error,true)
  elif tool=="contest":
   if sim.contest(0,id):notify(sim.expansion_message)
-  else:notify("Cannot open this front: check route, truce, diplomacy and available troops.")
+  else:notify(sim.order_error if not sim.order_error.is_empty() else "Choose rival territory.",true)
  elif sim.BUILDINGS.has(tool):
-  if sim.build(0,id,tool):notify("Construction started.")
-  else:notify("Requires owned land, an open placement, resources and applicable research.")
+  if sim.build(0,id,tool):complete_placement(id,tool);return
+  else:notify(sim.build_issue(0,id,tool),true)
  tab="sector";refresh()
 func op(callback:Callable,success:String="Order accepted."):
  if not sim.founded or not sim.ending.is_empty():return
@@ -232,15 +269,21 @@ func op(callback:Callable,success:String="Order accepted."):
  sim.check_end();refresh()
 func refresh_resources():
  var f=sim.factions[0];var inc=sim.income(0)
- funds_label.text="FUNDS  %d  +%d" % [int(f.funds),inc.funds]
+ funds_label.text="DOLLARS  $%s  +$%s/d" % [format_number(int(f.funds)),format_number(int(inc.funds))]
+ funds_label.tooltip_text="Current dollars and daily income. Industry raises income."
  influence_label.text="INFLUENCE  %d  +%d" % [int(f.influence),inc.influence]
  research_label.text="RESEARCH  %d  +%d" % [int(f.research),inc.research]
- troop_label.text="RESERVES %d / %d  +%d   •   %d deployed" % [sim.available_troops(0),sim.troop_capacity(0),sim.troop_regen(0),sim.committed(0)]
+ troop_label.text="SOLDIERS %s / %s  +%s/d  ·  %s deployed" % [format_number(sim.available_troops(0)),format_number(sim.troop_capacity(0)),format_number(sim.troop_regen(0)),format_number(sim.committed(0))]
+ troop_label.tooltip_text="Available soldiers / capacity, daily recruitment, and soldiers currently committed. Civic hubs raise capacity and recruitment."
  truce_label.text="TRUCE  %d d" % (sim.OPENING_TRUCE+1-sim.day) if sim.day<=sim.OPENING_TRUCE else "BORDERS OPEN"
  for k in build_cards:
   var card=build_cards[k]
-  card.text=sim.BUILDINGS[k].name+"\n"+str(sim.build_cost(0,k))+" F"
-  card.modulate=Color.WHITE if sim.can_pay(0,sim.build_cost(0,k)) else Color("91a0a1")
+  card.text=build_card_text(k)
+  card.cost_text="$"+format_number(sim.build_cost(0,k))
+  var issue=sim.building_unlock_issue(0,k)
+  card.modulate=Color.WHITE if issue.is_empty() else Color("91a0a1")
+  card.tooltip_text=sim.BUILDINGS[k].detail+"\n"+("Drag onto owned land." if issue.is_empty() else issue)
+ refresh_build_info()
  refresh_orders()
  day_label.text="DAY %02d" % sim.day
  clock_bar.value=sim.tension
@@ -262,7 +305,7 @@ func refresh():
  ranked.sort_custom(func(a,b):return sim.owned(a).size()>sim.owned(b).size())
  for i in ranked:
   var index=i
-  var b=button(nations_box,"%s  ·  %.1f%%  ·  %d" % [sim.factions[i].name.left(17),sim.territory_percent(i),sim.available_troops(i)],func():rival=index if index>0 else 1;set_tab("diplomacy") if index>0 else set_tab("sector"))
+  var b=button(nations_box,"%s · %.1f%% · %s soldiers" % [sim.factions[i].name.left(14),sim.territory_percent(i),format_number(sim.available_troops(i))],func():rival=index if index>0 else 1;set_tab("diplomacy") if index>0 else set_tab("sector"))
   b.add_theme_color_override("font_color",Color(sim.factions[i].color));b.custom_minimum_size.y=25;b.add_theme_font_size_override("font_size",12)
  var lines=[]
  for i in range(mini(3,sim.events.size())):
@@ -286,19 +329,36 @@ func render_right():
     var c=sim.cells[selected];var s=sim.world.sectors[selected]
     detail_header("Territory",s.region)
     right_box.add_child(lbl("Independent" if c.owner==-1 else sim.factions[c.owner].name,16,"9cd5c0"))
-    right_box.add_child(text_block("Facility: "+("Occupied" if not c.buildings.is_empty() else "Open placement")))
+    right_box.add_child(text_block("Facility: "+("Under construction" if not c.job.is_empty() else "Occupied" if not c.buildings.is_empty() else "Open placement")))
+    if c.owner>=0 and sim.factions[c.owner].hq==selected:right_box.add_child(lbl("Headquarters · includes Industry",14,"efdeba"))
     if int(c.settle_until)>sim.day:right_box.add_child(lbl("Stabilizing · %d days" % (int(c.settle_until)-sim.day),13,"e6be84"))
-    for kind in c.buildings:right_box.add_child(lbl("• "+sim.BUILDINGS[kind].name))
-    if not c.job.is_empty():right_box.add_child(text_block("Constructing: %s  ·  %d days" % [sim.BUILDINGS[c.job.kind].name,maxi(0,int(c.job.end)-sim.day)],14,"edc184"))
+    for kind in c.buildings:
+     right_box.add_child(lbl(sim.BUILDINGS[kind].name,15,"efdeba"))
+     right_box.add_child(text_block(sim.BUILDINGS[kind].detail,12))
+    if not c.job.is_empty():
+     right_box.add_child(text_block("Constructing: %s · %d days left" % [sim.BUILDINGS[c.job.kind].name,maxi(0,int(c.job.end)-sim.day)],14,"edc184"))
+     var bar=ProgressBar.new();bar.max_value=1.0;bar.value=sim.building_progress(selected);bar.show_percentage=true;bar.custom_minimum_size.y=14;right_box.add_child(bar)
+     right_box.add_child(text_block(sim.BUILDINGS[c.job.kind].detail,12))
     if not c.contest.is_empty():right_box.add_child(text_block("Territorial contest in progress.",14,"f88a86"))
     if c.owner==-1 and sim.founded:
-     right_box.add_child(text_block("Click neutral land to commit reserves to a spreading local front."))
+     right_box.add_child(text_block("Click neutral land to commit soldiers to a spreading local front."))
     elif c.owner==0:
      right_box.add_child(text_block("Drag facilities from the bottom palette to any open area you control."))
      right_box.add_child(text_block("Owned area: %.1f%% of the map" % sim.territory_percent(0),14,"edc184"))
     elif c.owner>=0 and sim.founded:
      button(right_box,"Open diplomacy",func():rival=int(c.owner);set_tab("diplomacy"))
-     button(right_box,"Commit troops",func():op(func():return sim.contest(0,selected)),sim.day<=sim.OPENING_TRUCE or sim.relations[0][c.owner].status=="accord")
+     button(right_box,"Commit soldiers",func():op(func():return sim.contest(0,selected)),sim.day<=sim.OPENING_TRUCE or sim.relations[0][c.owner].status=="accord")
+  "buildings":
+   detail_header("Construction guide","Prices increase with completed or queued facilities of the same type. Benefits activate after construction.")
+   for kind in sim.BUILDINGS:
+    var k=kind;var b=sim.BUILDINGS[k]
+    right_box.add_child(lbl(b.name,16,"efdeba"))
+    right_box.add_child(text_block("$%s  ·  %d days  ·  %d completed" % [format_number(sim.build_cost(0,k)),int(b.days),sim.building_count(0,k)],13,"a7d4c6"))
+    right_box.add_child(text_block(b.detail,12))
+    var issue=sim.building_unlock_issue(0,k)
+    if not issue.is_empty():right_box.add_child(text_block(issue,12,"e7b6a1"))
+    button(right_box,"Select "+b.name,func():set_tool(k))
+    separator(right_box)
   "research":
    detail_header("Research","Develop your nation and unlock advanced mechanics. 3 levels per branch.")
    for t in sim.TECH:
@@ -306,7 +366,7 @@ func render_right():
     right_box.add_child(text_block(t[2],12))
     button(right_box,"Research  ·  %d R" % sim.tech_price(0,k),func():op(func():return sim.research(0,k)),f.tech[k]>=3 or not sim.can_pay(0,0,0,sim.tech_price(0,k)))
   "diplomacy":
-   detail_header("Diplomacy","Select a rival on the left or below.")
+   detail_header("Diplomacy","Select a rival below.")
    for i in range(1,6):
     var idx=i;button(right_box,sim.factions[i].name,func():rival=idx;render_right(),rival==i)
    var r=sim.relations[0][rival]
@@ -317,16 +377,16 @@ func render_right():
     button(right_box,"Declare conflict · 14 I",func():op(func():return sim.conflict(0,rival)))
    elif r.status=="war":
     button(right_box,"Ceasefire · 20 I",func():op(func():return sim.ceasefire(0,rival)))
-    button(right_box,"Strategic challenge · 1 reserve",func():op(func():return sim.strategic_challenge(0,rival)),f.stock<1)
-   else:right_box.add_child(text_block("Trade accord grants daily funds and influence."))
+    button(right_box,"Strategic challenge · 1 asset",func():op(func():return sim.strategic_challenge(0,rival)),f.stock<1)
+   else:right_box.add_child(text_block("Trade accord grants daily dollars and influence."))
    button(right_box,"Sponsor mediation · 30 I",func():op(func():return sim.mediate(0)))
   "doctrine":
-   detail_header("Strategic doctrine","An abstract fictional competition between governments. Accumulating reserves increases the crisis clock.")
-   right_box.add_child(lbl("Strategic reserves  %d / 5" % int(f.stock),19,"eeb879"))
+   detail_header("Strategic doctrine","An abstract fictional competition between governments. Accumulating strategic assets increases the crisis clock.")
+   right_box.add_child(lbl("Strategic assets  %d / 5" % int(f.stock),19,"eeb879"))
    right_box.add_child(text_block("Bureaus: %d  ·  Shield networks: %d" % [sim.building_count(0,"program"),sim.building_count(0,"shield")]))
-   right_box.add_child(text_block("Research Strategic Program, build a deterrence bureau, then commission reserves. Shields reduce the effects of rival challenges on national resources."))
+   right_box.add_child(text_block("Research Strategic Program, build a deterrence bureau, then commission strategic assets. Shields reduce the effects of rival challenges on national resources."))
    if f.project_end>0:right_box.add_child(lbl("Project complete in %d days" % (int(f.project_end)-sim.day),14,"ecc489"))
-   button(right_box,"Commission reserve · 90 F / 24 R",func():op(func():return sim.project(0)),f.project_end>0 or f.stock>=5 or sim.building_count(0,"program")==0 or f.tech.deterrence<1)
+   button(right_box,"Commission asset · $90 / 24 research",func():op(func():return sim.project(0)),f.project_end>0 or f.stock>=5 or sim.building_count(0,"program")==0 or f.tech.deterrence<1)
    button(right_box,"Open diplomacy",func():set_tab("diplomacy"))
    button(right_box,"Sponsor mediation · 30 I",func():op(func():return sim.mediate(0)))
   "campaign":
@@ -402,8 +462,8 @@ func _process(delta:float):
    expand_accumulator=0.0
    var prior=sim.expansion_message
    var count=sim.expansion_step(3)
-   if count>0:
-    refresh_resources();map_view.queue_redraw()
+   if count>0:refresh_resources()
+   map_view.day_fraction=accumulator/4.0;map_view.queue_redraw()
    if sim.expansion_message!=prior:
     notify(sim.expansion_message);refresh()
    elif count==0:refresh_orders()

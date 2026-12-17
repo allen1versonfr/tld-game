@@ -17,6 +17,7 @@ var frontier_lines:Array=[]
 var drop_position=Vector2.INF
 var drop_type=""
 var drop_valid=false
+var day_fraction=0.0
 var building_drag_active=false
 const EDGE_CASES = [
  [],[3,0],[0,1],[3,1],[1,2],[3,0,1,2],[0,2],[3,2],
@@ -118,7 +119,7 @@ func rebuild_map():
     for e in EDGE_CASES[code]:arr.append(points[e])
   frontier_lines.append(arr)
  texture_revision=sim.territory_revision
-func building_marker(kind:String,point:Vector2,n:int,under_construction:bool=false):
+func building_marker(kind:String,point:Vector2,n:int,under_construction:bool=false,progress:float=0.0):
  var screen=to_screen(point)
  var radius=9.0
  var fill=Color("182d35") if not under_construction else Color("705332")
@@ -126,7 +127,21 @@ func building_marker(kind:String,point:Vector2,n:int,under_construction:bool=fal
  draw_rect(Rect2(screen-Vector2(radius,radius),Vector2(radius*2,radius*2)),fill)
  draw_rect(Rect2(screen-Vector2(radius,radius),Vector2(radius*2,radius*2)),edge,false,1.6)
  label_at(sim.BUILDINGS[kind].icon,point,Color("f3ebd4"),11)
- if under_construction:draw_circle(screen+Vector2(8,-8),3,Color("ffcc6e"))
+ if under_construction:
+  draw_arc(screen,13,0,TAU,32,Color("574c39"),2,true)
+  draw_arc(screen,13,-PI/2,-PI/2+TAU*maxf(0.02,progress),32,Color("ffe0a0"),2,true)
+func map_hint(lines:Array,point:Vector2,valid:bool=true):
+ var width=0.0
+ for line in lines:width=maxf(width,font.get_string_size(str(line),HORIZONTAL_ALIGNMENT_LEFT,-1,12).x)
+ width+=18
+ var height=lines.size()*18+8
+ var p=point+Vector2(14,-height-8)
+ p.x=clampf(p.x,3,maxf(3,size.x-width-3));p.y=clampf(p.y,3,maxf(3,size.y-height-3))
+ var col=Color("a8e0ce") if valid else Color("fac1b3")
+ draw_rect(Rect2(p,Vector2(width,height)),Color("13272d"))
+ draw_rect(Rect2(p,Vector2(width,height)),Color("597d79") if valid else Color("b27470"),false,1)
+ for i in range(lines.size()):
+  draw_string(font,p+Vector2(9,17+i*18),str(lines[i]),HORIZONTAL_ALIGNMENT_LEFT,-1,12,col)
 func _draw():
  draw_rect(Rect2(Vector2.ZERO,size),Color("0c202b"))
  if sim==null:return
@@ -174,7 +189,7 @@ func _draw():
      var pos=c.positions[i] if i<c.positions.size() else [s.center.x,s.center.y]
      building_marker(c.buildings[i],Vector2(pos[0],pos[1]),n)
    if not c.job.is_empty():
-    var pos=c.job.position;building_marker(c.job.kind,Vector2(pos[0],pos[1]),n,true)
+    var pos=c.job.position;building_marker(c.job.kind,Vector2(pos[0],pos[1]),n,true,sim.building_progress(id,day_fraction))
    if not c.contest.is_empty():draw_circle(to_screen(s.center),5,Color("fa6879"))
   var land=sim.owned(n)
   if land.size()>60 and zoom<3.2:
@@ -182,7 +197,7 @@ func _draw():
    for id in land:center+=w.sectors[id].center
    center/=land.size()
    label_at(sim.factions[n].name.to_upper().left(22),center+Vector2(0,-20),Color("f9efdb"),13)
-   label_at(str(sim.available_troops(n))+" reserves",center+Vector2(0,-20+15/view_scale()),Color("c4d8d5"),10)
+   label_at(str(sim.available_troops(n))+" soldiers",center+Vector2(0,-20+15/view_scale()),Color("c4d8d5"),10)
  for f in sim.fronts:
   var n=int(f.owner);var enemy=int(f.enemy)
   var col=Color("d6eeaf") if n==0 and enemy<0 else Color("ef9b89") if n==0 else Color(sim.factions[n].color)
@@ -195,22 +210,31 @@ func _draw():
    draw_circle(source,7,Color("132b32"));draw_arc(source,7,0,TAU,24,col,1.6,true)
    label_at(str(int(f.troops)),w.sectors[source_id].center+Vector2(0,-14/view_scale()),col,11)
   else:draw_circle(source,3,Color(col,.75))
- if tool=="expand" and sim.founded and hovered>=0 and hovered<w.sectors.size() and not building_drag_active:
-  var n=int(sim.cells[hovered].owner)
-  if n!=0:
-   var hint="Spread with %d reserves" % roundi(sim.available_troops(0)*sim.commit_percent/100.0)
-   if n>=0 and sim.day<=sim.OPENING_TRUCE:hint="Opening truce"
-   elif n>=0 and sim.relations[0][n].status=="accord":hint="Allied territory"
-   var width=font.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+16
-   var p=to_screen(w.sectors[hovered].center)+Vector2(13,-28)
-   p.x=clampf(p.x,3,maxf(3,size.x-width-3));p.y=clampf(p.y,3,maxf(3,size.y-28))
-   draw_rect(Rect2(p,Vector2(width,24)),Color("13272d"))
-   draw_rect(Rect2(p,Vector2(width,24)),Color("597d79"),false,1)
-   draw_string(font,p+Vector2(8,17),hint,HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("d4eee3"))
  if selected>=0 and selected<w.sectors.size() and tool=="inspect":
   draw_arc(to_screen(w.sectors[selected].center),10,0,TAU,24,Color("fff0bf"),1.5,true)
- if building_drag_active and drop_position.is_finite() and not drop_type.is_empty():
-  var pos=to_screen(drop_position)
-  var col=Color("77e6b8") if drop_valid else Color("f08383")
+ # Preview precise drop validity, both for drag-and-drop and click placement.
+ var preview_kind=drop_type if building_drag_active else tool
+ var preview_pos=drop_position if building_drag_active else w.sectors[hovered].center if hovered>=0 else Vector2.INF
+ if sim.founded and sim.BUILDINGS.has(preview_kind) and preview_pos.is_finite():
+  var id=w.hit(preview_pos);var issue=sim.build_issue(0,id,preview_kind)
+  var valid=issue.is_empty()
+  var pos=to_screen(preview_pos)
+  var col=Color("77e6b8") if valid else Color("f08383")
   draw_circle(pos,18,Color(col,0.15));draw_arc(pos,18,0,TAU,32,col,2,true)
+  map_hint(["%s · $%d · %dd" % [sim.BUILDINGS[preview_kind].name,sim.build_cost(0,preview_kind),int(sim.BUILDINGS[preview_kind].days)],"Release to build" if building_drag_active and valid else "Click to build" if valid else issue],pos,valid)
+ elif sim.founded and hovered>=0 and hovered<w.sectors.size() and not building_drag_active:
+  var c=sim.cells[hovered];var n=int(c.owner);var pos=to_screen(w.sectors[hovered].center)
+  if tool=="expand" and n!=0:
+   var available=roundi(sim.available_troops(0)*sim.commit_percent/100.0)
+   var hint="Spread with %d soldiers" % available
+   var valid=true
+   if n>=0 and sim.day<=sim.OPENING_TRUCE:hint="Opening truce";valid=false
+   elif n>=0 and sim.relations[0][n].status=="accord":hint="Allied territory";valid=false
+   elif available<sim.neutral_soldier_cost(0)*3:hint="Not enough soldiers";valid=false
+   map_hint([hint],pos,valid)
+  elif not c.job.is_empty():
+   map_hint([sim.BUILDINGS[c.job.kind].name+" · constructing","%d days left" % maxi(0,int(c.job.end)-sim.day)],pos)
+  elif not c.buildings.is_empty() and n>=0:
+   var kind=str(c.buildings[0])
+   map_hint(["HQ · "+sim.BUILDINGS[kind].name if sim.factions[n].hq==hovered else sim.BUILDINGS[kind].name,sim.BUILDINGS[kind].short],pos)
  draw_rect(bounds,Color("6b877e"),false,1.5)
