@@ -1,4 +1,13 @@
-## v0.6.0 — Simpler game, story decisions and alliances (in source, not yet released)
+## v0.6.1 — Bigger, slower, harder, more detailed map
+
+- **Bigger map, same real area:** 448×284 = 127,232 ownership points (1.61× v0.6.0) over the same D.C./Northern Virginia/Maryland extent.
+- **Slower pace:** a game day lasts 6 seconds at 1× (was 4), and borders spread fewer points per second on a finer map. In headless test games the empty land now lasts to about day 20 (~2 minutes at 1×) instead of ~40 seconds.
+- **Harder:** rivals earn more (Standard ×1.05, Challenging ×1.25), start with more soldiers, commit more soldiers per attack, reach further, and hunt neighbors much weaker than themselves from day 20 on Standard (14 Challenging, 10 Brutal, never on Relaxed). New **Brutal** difficulty (×1.5 income, earliest hunting). Diplomacy is stricter on harder difficulties, shown as a reason in the Alliances tab.
+- **Much more map detail:** procedural forests, meadows and fields; 42 built-up town areas that show street blocks when zoomed in; 18 parks and forests; 5 lakes and reservoirs; 9 more rivers and creeks; the Potomac widens into its estuary south of Alexandria; 15 highways (Beltway, I-95, I-395, I-66, I-270, Dulles Toll Road, US-50 and others, labeled when zoomed in); 20 more town names and D.C./Alexandria/Arlington neighborhoods at close zoom. All generalized and approximate.
+- **See-through territory:** faction colors now tint the land instead of covering it, with bright borders.
+- Saves: v0.6.0 (352×224) saves migrate to the finer grid without moving buildings, HQs or alliances. New save file `tld_save_v061.json`; older files are kept.
+
+## v0.6.0 — Simpler game, story decisions and alliances
 
 - **Less going on.** Only two resources on screen: dollars and soldiers. Influence, research points, the escalation meter, the strategic doctrine system and the Research/Doctrine/Campaign/Archive tabs are gone. Sidebar tabs are now Territory, Alliances, Economy (plus Log). Declaring war is free.
 - **Three buildings:** Industry, Barracks (was Civic hub) and Fort (was Garrison). Laboratory, Shield network and Deterrence bureau are retired; existing ones in old saves stay on the map but can't be built.

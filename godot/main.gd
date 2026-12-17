@@ -35,9 +35,9 @@ var accumulator=0.0
 var expand_accumulator=0.0
 var hud_accumulator=0.0
 const EXPANSION_PULSE=0.075
-const DAY_DURATION=4.0
-const SAVE_PATH="user://tld_save_v060.json"
-const OLDER_SAVES=["user://tld_save_v050.json","user://tld_save_v044.json","user://tld_save_v042.json","user://tld_save_v04.json","user://tld_save_v03.json"]
+const DAY_DURATION=6.0
+const SAVE_PATH="user://tld_save_v061.json"
+const OLDER_SAVES=["user://tld_save_v060.json","user://tld_save_v050.json","user://tld_save_v044.json","user://tld_save_v042.json","user://tld_save_v04.json","user://tld_save_v03.json"]
 var updater
 var update_button:Button
 var update_status:Label
@@ -550,7 +550,7 @@ func show_setup():
  for name_text in ["Turquoise","Crimson","Royal blue","Gold","Purple","Lime","Orange","Ivory"]:color_choice.add_item(name_text)
  overlay_box.add_child(color_choice)
  difficulty_choice=OptionButton.new()
- for text in ["Relaxed","Standard","Challenging"]:difficulty_choice.add_item(text)
+ for text in sim.DIFFICULTY_NAMES:difficulty_choice.add_item(text)
  difficulty_choice.select(1);overlay_box.add_child(difficulty_choice)
  mode_choice=OptionButton.new();mode_choice.add_item("Story campaign");mode_choice.add_item("Sandbox");overlay_box.add_child(mode_choice)
  button(overlay_box,"Begin · choose headquarters",func():
@@ -580,7 +580,7 @@ func load_game():
  if not data is Dictionary or not sim.restore(data):notify("Incompatible save.");return
  close_overlay();accumulator=0.0;expand_accumulator=0.0;map_view.fit();selected=int(sim.factions[0].hq);map_view.selected=selected;tab="sector";tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";set_commit(sim.commit_percent);refresh();set_speed(0);notify("Campaign restored. Press 1× to resume.")
 func export_feedback():
- var path="user://playtest-v0.6.json"
+ var path="user://playtest-v0.6.1.json"
  var f=FileAccess.open(path,FileAccess.WRITE)
  if f==null:return
  f.store_string(JSON.stringify({"day":sim.day,"stats":sim.stats,"tension":sim.tension,"ending":sim.ending,"story":sim.story_choices},"\t"))
