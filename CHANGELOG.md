@@ -1,3 +1,10 @@
+## v0.4.1 — Reliable update delivery
+
+- New compact ZIP update package with a versioned SHA-256 manifest and legacy full-executable fallback.
+- Live downloaded bytes, progress, transfer rate, estimated time, retry, cancel, and stalled-transfer recovery.
+- Windows installer stages the verified file before closing the game, waits for process exit, retries locked files, and replaces with a backup.
+- Update log, recovery links, and a Windows CI test for real process locking and backup replacement.
+
 ## v0.4.0 — Fronts and reserves
 
 - Real-time territory expansion and conflict use independently committed troop pools, with recall and reinforcement.

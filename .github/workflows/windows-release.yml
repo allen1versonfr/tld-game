@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - 'godot/**'
-      - 'scripts/install_godot_ci.py'
+      - 'scripts/**'
       - '.github/workflows/windows-release.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +13,16 @@ concurrency:
   group: tld-release
   cancel-in-progress: false
 jobs:
+  installer-test:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise Windows installer
+        shell: pwsh
+        run: ./scripts/test_windows_installer.ps1
   windows-release:
+    needs: installer-test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -40,6 +49,7 @@ jobs:
           ./ci-tools/godot --headless --path godot --export-release "Windows Desktop" ../build/The_Last_Doctrine.exe
           test -s build/The_Last_Doctrine.exe
           sha256sum build/The_Last_Doctrine.exe
+          python3 scripts/package_update.py
       - name: Publish immutable stable release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -51,4 +61,4 @@ jobs:
             echo "$tag is already published; bump the version for a new update."
             exit 0
           fi
-          gh release create "$tag" build/The_Last_Doctrine.exe --target "$GITHUB_SHA" --title "The Last Doctrine $tag" --generate-notes
+          gh release create "$tag" build/The_Last_Doctrine.exe build/The_Last_Doctrine_Windows.zip build/tld-update.json --target "$GITHUB_SHA" --title "The Last Doctrine $tag" --generate-notes

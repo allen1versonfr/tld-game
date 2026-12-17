@@ -31,6 +31,9 @@ var expand_accumulator=0.0
 var updater
 var update_button:Button
 var update_status:Label
+var update_progress_bar:ProgressBar
+var update_progress_label:Label
+var update_rendered_state=""
 var start_name: LineEdit
 var color_choice: OptionButton
 var difficulty_choice: OptionButton
@@ -93,7 +96,7 @@ func _ready():
  var root=vbox(margin,8)
  var header=panel(root)
  var top=hbox(header,18)
- var brand=vbox(top,1);brand.add_child(lbl("THE LAST DOCTRINE",22,"ecd5ab"));brand.add_child(lbl("CAPITAL REGION  /  PLAYTEST 0.4",10,"92a7aa"))
+ var brand=vbox(top,1);brand.add_child(lbl("THE LAST DOCTRINE",22,"ecd5ab"));brand.add_child(lbl("CAPITAL REGION  /  PLAYTEST 0.4.1",10,"92a7aa"))
  var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;top.add_child(spacer)
  funds_label=lbl("FUNDS  —",19,"ecd5ab");top.add_child(funds_label)
  influence_label=lbl("INFLUENCE  —",17,"81cfbe");top.add_child(influence_label)
@@ -372,12 +375,13 @@ func show_end():
  button(overlay_box,"New campaign",show_setup)
  button(overlay_box,"Save final report",save_game)
  button(overlay_box,"Export playtest feedback",export_feedback)
-func save_game():
- if not sim.founded:notify("Found a nation before saving.");return
+func save_game()->bool:
+ if not sim.founded:notify("Found a nation before saving.");return false
  var file=FileAccess.open("user://tld_save_v04.json",FileAccess.WRITE)
- if file==null:notify("Save failed.");return
- file.store_string(JSON.stringify(sim.snapshot()))
- notify("Saved campaign locally.")
+ if file==null:notify("Save failed.");return false
+ file.store_string(JSON.stringify(sim.snapshot()));file.flush()
+ var ok=file.get_error()==OK;file.close()
+ notify("Saved campaign locally." if ok else "Save failed.");return ok
 func load_game():
  var path="user://tld_save_v04.json" if FileAccess.file_exists("user://tld_save_v04.json") else "user://tld_save_v03.json"
  if not FileAccess.file_exists(path):notify("No saved campaign found.");return
@@ -422,23 +426,39 @@ func _unhandled_key_input(event):
 
 func update_changed():
  if updater==null:return
- update_button.text="Update available" if updater.state=="available" else "Updating…" if updater.state=="downloading" else "Install update" if updater.state=="ready" else "Updates"
- if overlay_type=="updates":render_update_status()
+ update_button.text="Update available" if updater.state=="available" else "Updating…" if updater.state=="downloading" else "Install update" if updater.state=="ready" else "Installing…" if updater.state=="installing" else "Updates"
+ if overlay_type=="updates":
+  if updater.state=="downloading" and update_rendered_state=="downloading" and is_instance_valid(update_progress_bar) and is_instance_valid(update_progress_label):
+   update_progress_bar.value=updater.progress*100;update_progress_label.text=updater.progress_detail
+  else:render_update_status()
 func show_updates():
  create_overlay("Game updates","Automatic checks use the official tld-game GitHub release channel. Downloads require your approval and are verified before installation.","updates")
  render_update_status()
+func install_update():
+ if sim.founded and not save_game():
+  updater.update_status("error","Save failed. Installation canceled to protect your campaign.");return
+ updater.install()
 func render_update_status():
  if overlay_type!="updates" or updater==null:return
- clear(overlay_box)
+ clear(overlay_box);update_rendered_state=updater.state
  overlay_box.add_child(lbl("Game updates",28,"efdbb1"))
  overlay_box.add_child(text_block("Current version: "+Updater.VERSION))
  overlay_box.add_child(text_block(updater.message,15,"c2d8cc"))
+ if updater.state in ["downloading","verifying","ready","installing"]:
+  update_progress_bar=ProgressBar.new();update_progress_bar.max_value=100;update_progress_bar.value=updater.progress*100;update_progress_bar.custom_minimum_size.y=21;overlay_box.add_child(update_progress_bar)
+  update_progress_label=text_block(updater.progress_detail,12,"c2d8cc");overlay_box.add_child(update_progress_label)
  match updater.state:
   "available":button(overlay_box,"Download "+updater.remote_tag,updater.download)
-  "ready":button(overlay_box,"Save and install update",func():
-   if sim.founded:save_game()
-   if updater.install():get_tree().quit()
-   else:render_update_status())
+  "ready":button(overlay_box,"Save and install update",install_update)
   "checking","downloading":button(overlay_box,"Cancel",updater.cancel)
+  "verifying","installing":pass
+  "error":
+   if updater.has_verified_download():button(overlay_box,"Retry install",install_update)
+   if not updater.remote_tag.is_empty():button(overlay_box,"Retry download",updater.download)
+   button(overlay_box,"Check again",updater.check)
   _:button(overlay_box,"Check now",updater.check)
- button(overlay_box,"Back",func():close_overlay();set_speed(last_speed))
+ var links=hbox(overlay_box,4)
+ button(links,"Open Releases",updater.open_releases)
+ button(links,"Update folder",updater.open_update_folder)
+ button(links,"Update log",updater.open_log)
+ if updater.state!="installing":button(overlay_box,"Back",func():close_overlay();set_speed(last_speed))

@@ -1,4 +1,4 @@
-# The Last Doctrine — native v0.4.0
+# The Last Doctrine — native v0.4.1
 
 A standalone Windows Godot 4.8 (GDScript) single-player strategy playtest set in a fictional alternate future on the Washington metropolitan map.
 
@@ -10,7 +10,7 @@ A standalone Windows Godot 4.8 (GDScript) single-player strategy playtest set in
 - Drag buildings from the bottom palette onto open owned ground, or select a facility and click the map. Costs increase as more of that facility are built. Civic hubs raise reserve capacity and recruitment rate; industry increases income; research and abstract strategic projects remain available.
 - Right/middle drag pans, scroll zooms, Space pauses/resumes and 1/2/3 select speeds. C returns to command mode and I inspects territory. Panels hides or reveals the sidebar.
 - AI nations expand, invest, compete, and offer accords. Offers can be accepted or declined. Optional campaign archive dispatches do not automatically interrupt gameplay.
-- The game checks public GitHub Releases. Click Updates, Download, then Save and install update. The Windows updater verifies the asset SHA-256 digest and size before replacement and keeps a backup copy of the old executable. No token needed.
+- The game checks a compact release manifest from public GitHub Releases, falling back to the GitHub API. Click Updates, Download, then Save and install update. The updater shows progress and transfer speed, downloads a compressed ZIP where available, verifies the ZIP and executable SHA-256 digests/sizes, and waits for a Windows installer acknowledgment before closing. The installer retries temporary locks, retains a backup and records a log. Use Update folder or Open Releases if the game is in a non-writable folder. No token needed. If upgrading from a broken legacy updater, download v0.4.1 directly once.
 - Existing v0.3 saves can be loaded with fresh reserve defaults. v0.4 saves use a separate file, retaining v0.3 backups. Active operations persist across v0.4 saves.
 
 ## Scope
@@ -26,4 +26,4 @@ Tests: `godot --headless --path godot --script res://tests/smoke.gd`.
 Release automation builds and tests on main, then publishes a stable release if the project version is new. Never overwrite an existing version; bump the version in project.godot, export_presets.cfg and updater.gd.
 
 ## Limitations
-Headless scene and simulation tests cover game mechanics and updater metadata. Windows interactive gameplay and the in-place update have not been verified on a physical Windows system. Game balance and map readability are subject to playtest feedback.
+Headless scene and simulation tests cover game mechanics and updater metadata. The release workflow also exercises the installer with real Windows processes and temporary binaries. Interactive gameplay and the complete downloader-to-installer flow still need testing on a physical Windows system. Game balance and map readability are subject to playtest feedback.

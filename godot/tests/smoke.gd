@@ -142,10 +142,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.4.1"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.4.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.4.2"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.4.1") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.4.1"
+ var tag="v0.4.2"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -153,6 +153,32 @@ func run():
  info.assets[0].browser_download_url="https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET
  info.assets[0].digest="sha256:bad"
  check(not u.parse_release(info),"reject wrong digest")
+ # Test the manifest and actual package extraction with a small fixture.
+ var fixture="user://test_update_fixture.exe"
+ var zip_path="user://test_update_fixture.zip"
+ var extract_path="user://test_update_extract.exe"
+ var buf=PackedByteArray([77,90,0,1,2,3,4,5])
+ var file=FileAccess.open(fixture,FileAccess.WRITE);file.store_buffer(buf);file.close()
+ var archived=ZIPPacker.new();check(archived.open(zip_path)==OK,"create package fixture")
+ archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
+ var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
+ var sha=FileAccess.get_sha256(fixture)
+ var manifest={"schema":1,"tag":"v0.4.2","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ check(u.parse_manifest(manifest),"valid compressed manifest")
+ check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.4.2/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
+ check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
+ check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
+ check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
+ manifest.package.name="../evil.zip"
+ check(not u.parse_manifest(manifest),"reject unexpected package path")
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.4.1"
+ check(not u.parse_manifest(manifest),"reject current version manifest")
+ var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
+ check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")
+ for path in [fixture,zip_path,extract_path]:
+  if FileAccess.file_exists(path):DirAccess.remove_absolute(path)
  u.queue_free()
  main.queue_free()
  await process_frame
