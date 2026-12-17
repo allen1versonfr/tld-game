@@ -1,0 +1,68 @@
+extends RefCounted
+## Geographic backdrop is generalized and political sectors are entirely fictional.
+const WIDTH = 1080.0
+const HEIGHT = 682.0
+const COLS = 64
+const ROWS = 40
+const LAND = Rect2(-77.30, 38.765, 0.56, 0.27)
+const RIVER = [
+ Vector2(-77.30,39.008), Vector2(-77.25,38.993), Vector2(-77.21,38.968),
+ Vector2(-77.17,38.961), Vector2(-77.14,38.945), Vector2(-77.12,38.934),
+ Vector2(-77.11,38.92), Vector2(-77.09,38.905), Vector2(-77.068,38.897),
+ Vector2(-77.059,38.881), Vector2(-77.052,38.868), Vector2(-77.044,38.853),
+ Vector2(-77.052,38.839), Vector2(-77.045,38.819), Vector2(-77.057,38.799),
+ Vector2(-77.044,38.782), Vector2(-77.035,38.765)
+]
+const ANACOSTIA = [
+ Vector2(-76.938,38.947), Vector2(-76.958,38.93), Vector2(-76.968,38.909),
+ Vector2(-76.967,38.892), Vector2(-76.976,38.881), Vector2(-76.991,38.867),
+ Vector2(-77.009,38.865), Vector2(-77.03,38.861), Vector2(-77.044,38.853)
+]
+var sectors: Array = []
+var boundary = PackedVector2Array()
+var river = PackedVector2Array()
+var anacostia = PackedVector2Array()
+func geo(lon: float, lat: float) -> Vector2:
+ return Vector2((lon-LAND.position.x)/LAND.size.x*WIDTH, (LAND.end.y-lat)/LAND.size.y*HEIGHT)
+func _init():
+ # Official DC GIS simplified polygon, embedded for offline operation.
+ var data = JSON.parse_string(FileAccess.get_file_as_string("res://data/dc_boundary.geojson"))
+ if data is Dictionary:
+  for p in data.features[0].geometry.coordinates[0]:
+   boundary.append(geo(float(p[0]),float(p[1])))
+ for p in RIVER: river.append(geo(p.x,p.y))
+ for p in ANACOSTIA: anacostia.append(geo(p.x,p.y))
+ # Invisible fine-grained simulation grid. The renderer never displays its cells.
+ # Coordinates stay smooth; only national frontiers are drawn.
+ var rng = RandomNumberGenerator.new()
+ rng.seed = 994118
+ var dx=WIDTH/COLS
+ var dy=HEIGHT/ROWS
+ for row in range(ROWS):
+  for col in range(COLS):
+   var id = row*COLS+col
+   var x=col*dx
+   var y=row*dy
+   var poly=PackedVector2Array([Vector2(x,y),Vector2(x+dx,y),Vector2(x+dx,y+dy),Vector2(x,y+dy)])
+   var center=Vector2(x+dx/2,y+dy/2)
+   var region = "Maryland"
+   if Geometry2D.is_point_in_polygon(center,boundary):
+    region = "District of Columbia"
+   else:
+    var river_x = 0.0
+    for i in range(river.size()-1):
+     var a = river[i]
+     var b = river[i+1]
+     if min(a.y,b.y)<=center.y and max(a.y,b.y)>=center.y:
+      river_x = lerpf(a.x,b.x,clampf((center.y-a.y)/maxf(0.001,b.y-a.y),0,1))
+      break
+    if center.x<river_x: region = "Northern Virginia"
+   var adj = []
+   if col>0: adj.append(id-1)
+   if col<COLS-1: adj.append(id+1)
+   if row>0: adj.append(id-COLS)
+   if row<ROWS-1: adj.append(id+COLS)
+   sectors.append({"id":id,"name":"Territorial point","region":region,"poly":poly,"center":center,"neighbors":adj,"yield":rng.randi_range(1,3)})
+func hit(p: Vector2) -> int:
+ if p.x<0 or p.y<0 or p.x>=WIDTH or p.y>=HEIGHT:return -1
+ return mini(ROWS-1,int(p.y/HEIGHT*ROWS))*COLS+mini(COLS-1,int(p.x/WIDTH*COLS))

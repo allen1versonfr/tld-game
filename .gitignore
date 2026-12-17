@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+*.save.json
+playtest-*.json
+godot/.godot/
+build/
+
+ci-tools/

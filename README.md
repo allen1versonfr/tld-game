@@ -1,5 +1,8 @@
 # The Last Doctrine
+A native Godot single-player geopolitical strategy playtest with continuous territorial spreading, five AI rivals, construction, research, fictional diplomacy and campaign decisions.
 
-Native Godot geopolitical strategy game. Source and Windows releases for playtesting.
+[Download Windows releases](https://github.com/allen1versonfr/tld-game/releases)
 
-Open `godot/project.godot` in Godot 4.8 to develop. Playable builds will be distributed through GitHub Releases.
+The game is under active development. See [Godot project documentation](godot/README.md) for controls, tests, geographic sources and the update mechanism.
+
+This is original fiction, using generalized real geography without realistic military targeting or facility data.
