@@ -10,7 +10,7 @@ func _initialize():
 func run():
  var sim=Sim.new()
  sim.reset("Test nation","63c9b1",1,false,12)
- check(sim.cells.size()==44352,"44352 invisible ownership points at the expanded metro extent")
+ check(sim.cells.size()==78848,"78848 invisible ownership points over the same metro extent")
  check(sim.faction_count()==8 and sim.factions.map(func(f):return f.color).size()==8,"eight powers")
  var palette={}
  for f in sim.factions:palette[f.color]=true
@@ -35,32 +35,21 @@ func run():
  sim.cancel_expansion()
  check(sim.expansion_target<0,"recall clears old expansion")
  sim.factions[0].funds=1000
- check(sim.build(0,1,"lab"),"start construction")
+ check(sim.build(0,1,"industry"),"start construction")
  check(not sim.build(0,1,"civic"),"reject simultaneous same-sector construction")
+ check(not sim.can_build(0,2,"lab") and sim.build_issue(0,2,"program").contains("retired"),"retired facilities can't be built")
  for i in range(4):sim.tick()
- check(sim.cells[1].buildings.has("lab"),"construction completes")
- sim.factions[0].research=1000
- sim.factions[0].funds=1000
- check(sim.research(0,"deterrence"),"research strategic program")
- var program_id=int(sim.owned(0).filter(func(id):return sim.can_build(0,id,"program"))[0])
- check(sim.build(0,program_id,"program"),"build bureau")
- for i in range(3):
-  sim.tick()
-  if sim.pending_story>=0:sim.decide(0)
- check(sim.building_count(0,"program")==1,"bureau completed")
- check(sim.project(0),"commission reserve")
- for i in range(3):
-  sim.tick()
-  if sim.pending_story>=0:sim.decide(0)
- check(sim.factions[0].stock==1,"reserve completed")
- sim.factions[0].influence=200
- check(sim.conflict(0,1),"declare conflict")
- check(sim.strategic_challenge(0,1),"abstract strategic challenge")
- check(sim.factions[0].stock==0,"reserve consumed")
+ check(sim.cells[1].buildings.has("industry"),"construction completes")
+ check(sim.pending_decision==0,"first decision pops up on day 3")
+ sim.answer_decision(false)
+ check(sim.conflict(0,1),"declare war without any extra resource")
  check(sim.ceasefire(0,1),"ceasefire")
- check(sim.talk(0,1),"diplomatic talk")
- check(sim.talk(0,1),"second diplomatic talk")
- check(sim.accord(0,1),"trade accord")
+ sim.factions[0].funds=1000
+ var trust_before=int(sim.relations[0][1].trust)
+ check(sim.send_aid(0,1) and int(sim.relations[0][1].trust)==trust_before+sim.AID_TRUST,"aid raises trust")
+ check(int(sim.factions[0].funds)==1000-sim.AID_COST,"aid costs the listed dollars")
+ sim.set_rel(0,1,"neutral",95)
+ check(sim.propose_alliance(0,1) and sim.relations[0][1].status=="accord","alliance with a trusting nation")
  var restored=Sim.new()
  var saved=JSON.parse_string(JSON.stringify(sim.snapshot()))
  check(restored.restore(saved),"restore serialized save")
@@ -70,12 +59,13 @@ func run():
   for seed_number in range(3):
    var s=Sim.new();s.reset("Test","63c9b1",dif,false,seed_number+100);s.establish(0,0)
    for d in range(130):
-    if s.pending_story>=0:s.decide(0)
+    if s.pending_decision>=0:s.answer_decision(d%2==0)
     if not s.ending.is_empty():break
     s.tick()
     for step in range(8):s.expansion_step(3)
    check(not s.ending.is_empty(),"campaign ends")
    check(s.factions[1].actions>0,"AI active")
+   check(s.factions.slice(1).filter(func(f):return int(f.decision_index)>=3).size()>=4,"AI answers the same decisions")
    check(s.cells.filter(func(c):return c.owner>=0).size()>100,"AI expansion")
  var ftest=Sim.new();ftest.reset("Front test","63c9b1",1,true,31);ftest.establish(0,0)
  var money=int(ftest.factions[0].funds)
@@ -122,7 +112,7 @@ func run():
  for i in range(legacy.factions.size()):legacy.factions[i].hq=0 if i==0 else -1
  var scaled=Sim.new()
  check(scaled.restore(legacy),"migrate original 64x40 map save")
- check(scaled.cells.size()==44352 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
+ check(scaled.cells.size()==78848 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
  # Migrate the immediately previous 96×60 saves without warping facility positions.
  var prev=JSON.parse_string(JSON.stringify(ftest.snapshot()))
  prev.grid_cols=96;prev.grid_rows=60;prev.cells=[];prev.fronts=[]
@@ -177,7 +167,7 @@ func run():
  # The displayed building effects must match the simulation.
  var economy=Sim.new();economy.reset("Facility test","63c9b1",1,true,53);economy.establish(0,0)
  var open=economy.owned(0).filter(func(id):return economy.cells[id].buildings.is_empty())
- check(economy.build_issue(0,open[0],"program").contains("Strategic Program"),"research prerequisite explained")
+ check(economy.build_issue(0,open[0],"program").contains("retired"),"retired facility explained")
  economy.factions[0].funds=0
  check(economy.build_issue(0,open[0],"industry").contains("Need $"),"shortfall explained")
  check(economy.build_issue(0,0,"industry").contains("already has"),"occupied location explained")
@@ -185,14 +175,13 @@ func run():
  economy.cells[open[0]].settle_until=economy.day+3
  check(economy.build_issue(0,open[0],"industry").contains("stabilizes"),"settling location explained")
  economy.cells[open[0]].settle_until=0
- economy.factions[0].funds=10000;economy.factions[0].research=1000
- check(economy.research(0,"deterrence"),"unlock deterrence bureau")
+ economy.factions[0].funds=10000
  var initial_inc=economy.income(0)
  var initial_cap=economy.troop_capacity(0);var initial_regen=economy.troop_regen(0)
- var guard_id=int(open[3])
+ var guard_id=int(open[2])
  var guard_neighbor=int(economy.world.sectors[guard_id].neighbors.filter(func(id):return economy.cells[id].owner==0)[0])
  var original_defense=economy.strength(0,guard_id);var neighboring_defense=economy.strength(0,guard_neighbor)
- var kinds=["industry","lab","civic","guard","shield","program"]
+ var kinds=["industry","civic","guard"]
  for idx in kinds.size():
   var kind=kinds[idx];var price=economy.build_cost(0,kind);var balance=int(economy.factions[0].funds)
   check(economy.build(0,open[idx],kind),"construct "+kind)
@@ -204,17 +193,9 @@ func run():
  for kind in kinds:check(economy.building_count(0,kind)==(2 if kind=="industry" else 1),"completed "+kind)
  var new_inc=economy.income(0)
  check(new_inc.funds-initial_inc.funds==18,"industry adds listed dollars")
- check(new_inc.research-initial_inc.research==3,"lab adds listed research")
- check(new_inc.influence-initial_inc.influence==2,"civic adds listed influence")
  check(economy.troop_capacity(0)-initial_cap==2200 and economy.troop_regen(0)-initial_regen==260,"civic and guard add listed soldier capacity and recruitment")
  check(economy.strength(0,guard_id)-original_defense==2 and economy.strength(0,guard_neighbor)-neighboring_defense==1,"garrison local and neighboring defense")
- economy.set_rel(0,1,"war",10);economy.factions[1].stock=1;economy.factions[1].influence=100
- var pre_challenge_funds=int(economy.factions[0].funds);var pre_challenge_stability=float(economy.factions[0].stability)
- check(economy.strategic_challenge(1,0),"shield crisis exercise")
- check(pre_challenge_funds-int(economy.factions[0].funds)==42 and is_equal_approx(pre_challenge_stability-float(economy.factions[0].stability),3),"shield mitigates dollars and stability damage")
- check(economy.neutral_soldier_cost(0)==2,"default neutral soldier cost")
- economy.research(0,"admin");economy.research(0,"admin")
- check(economy.neutral_soldier_cost(0)==1,"civic administration reduces soldier cost")
+ check(economy.neutral_soldier_cost(0)==1,"neutral soldier cost")
  var hq=Sim.new();hq.reset("HQ test","21d4b4",1,true,77);hq.establish(0,0)
  var hq_cash=hq.income(0).funds;var hq_cap=hq.troop_capacity(0);var hq_recruit=hq.troop_regen(0)
  var cash_before=int(hq.factions[0].funds)
@@ -229,10 +210,84 @@ func run():
  var rebuild=int(hq.owned(0)[0])
  check(hq.rebuild_hq(0,rebuild) and hq.hq_active(0) and hq.hq_level(0)==1,"HQ reestablishes government")
  check(not hq.can_build(0,rebuild,"industry"),"HQ occupies construction point")
- var storytest=Sim.new();storytest.reset("Story","63c9b1",1,false,12);storytest.establish(0,0);storytest.day=17;storytest.tick()
- check(storytest.pending_story==0,"story queued at day 18")
- storytest.tick();check(storytest.day==19,"story does not pause gameplay")
- storytest.decide(0);check(storytest.pending_story==-1,"story decisions available")
+ # Research is now story decisions: yes/no prompts with a dollar price.
+ var story=Sim.new();story.reset("Story","63c9b1",1,false,12);story.establish(0,0);story.day=2;story.tick()
+ check(story.pending_decision==0 and story.current_decision().id=="depots","decision appears on its day")
+ story.tick();check(story.day==4,"decision does not pause gameplay")
+ story.factions[0].funds=50
+ check(not story.answer_decision(true) and story.pending_decision==0,"can't say yes without the dollars")
+ check(story.defer_decision() and story.pending_decision<0,"ask me later")
+ story.tick();check(story.pending_decision<0,"deferred decision waits")
+ for i in range(3):story.tick()
+ check(story.pending_decision==0,"deferred decision returns")
+ story.factions[0].funds=1000
+ check(story.answer_decision(true) and int(story.factions[0].funds)==880 and story.upgrade_level(0,"logistics")==1,"yes charges the price and grants the upgrade")
+ check(story.story_choices.size()==1 and story.factions[0].decision_index==1,"decision recorded")
+ story.day=5;story.tick()
+ check(story.pending_decision==1,"next decision follows")
+ var income_before=story.income(0).funds
+ story.answer_decision(true)
+ check(story.income(0).funds-income_before==story.INDUSTRY_UPGRADE_CASH,"factory decision adds listed income")
+ story.day=8;story.tick();var trust_all=int(story.relations[0][2].trust)
+ story.answer_decision(true)
+ check(int(story.relations[0][2].trust)==trust_all+10,"charter raises trust with everyone")
+ var cap=story.troop_capacity(0);story.factions[0].tech.barracks=1
+ check(story.troop_capacity(0)>cap,"housing decision raises capacity")
+ var regen=story.troop_regen(0);story.factions[0].tech.recruit=1
+ check(story.troop_regen(0)>regen,"recruitment decision raises recruiting")
+ var saved_story=Sim.new()
+ check(saved_story.restore(JSON.parse_string(JSON.stringify(story.snapshot()))) and saved_story.factions[0].decision_index==story.factions[0].decision_index and saved_story.upgrade_level(0,"logistics")==1,"decisions survive save")
+ # Player-made alliances, with reasons for accepting or refusing.
+ var pact=Sim.new();pact.reset("Pact","63c9b1",1,true,64);pact.establish(0,0)
+ pact.factions[0].funds=2000
+ check(pact.found_alliance(0,"Northern League") and pact.alliance_name(0)=="Northern League","found a named alliance")
+ check(int(pact.factions[0].funds)==2000-pact.ALLIANCE_COST,"founding costs the listed dollars")
+ check(not pact.found_alliance(0,"Second"),"only one alliance at a time")
+ pact.set_rel(0,3,"neutral",30)
+ var refused=pact.alliance_terms(3,0)
+ check(not refused.accept and refused.reasons.size()>0,"low trust refusal explains why")
+ check(not pact.propose_alliance(0,3) and pact.order_error.contains("refused"),"refusal reported")
+ check(pact.alliance_terms(3,0,250).score>refused.score,"payment improves the offer")
+ pact.set_rel(0,3,"neutral",70);pact.set_rel(0,5,"neutral",70)
+ var before_pay=int(pact.factions[3].funds)
+ check(pact.propose_alliance(0,3,100) and int(pact.factions[3].funds)==before_pay+100,"accepted offer pays the ally")
+ check(pact.propose_alliance(0,5),"invite second member")
+ check(pact.allies(0).size()==2 and pact.relations[3][5].status=="accord","all members are allied with each other")
+ check(not pact.start_front(0,int(pact.factions[3].hq),50),"can't attack an ally")
+ var with_allies=pact.income(0).funds
+ var pact_save=Sim.new()
+ check(pact_save.restore(JSON.parse_string(JSON.stringify(pact.snapshot()))) and pact_save.alliance_name(0)=="Northern League" and pact_save.allies(0).size()==2,"alliances survive save")
+ check(pact.leave_alliance(0) and pact.relations[0][3].status=="neutral" and pact.relations[3][5].status=="accord","leaving keeps the others together")
+ check(pact.income(0).funds==with_allies-2*pact.ALLY_INCOME,"ally income stops after leaving")
+ pact.set_rel(0,4,"war",10);pact.set_rel(0,6,"neutral",95)
+ pact.set_rel(4,6,"neutral",50)
+ pact.found_alliance(0,"League Two");pact.propose_alliance(0,6)
+ pact.set_rel(4,6,"war",10)
+ check(not pact.alliance_terms(4,0).accept,"can't ally while at war")
+ var peace=pact.peace_terms(4,0,250)
+ check(peace.score>pact.peace_terms(4,0,0).score,"payment improves peace terms")
+ pact.factions[0].troops=99999;pact.tension=60
+ check(pact.propose_peace(0,4,0) and pact.relations[0][4].status=="neutral","ceasefire by negotiation")
+ pact.set_rel(0,2,"war",10);pact.peace_offers[2]=pact.day+3
+ check(pact.answer_peace(2,true) and pact.relations[0][2].status=="neutral","accept AI ceasefire offer")
+ # Old saves only had pairwise accords; they become alliances.
+ var old_pact=JSON.parse_string(JSON.stringify(pact.snapshot()));old_pact.erase("alliances")
+ var old_pact_sim=Sim.new()
+ check(old_pact_sim.restore(old_pact) and old_pact_sim.alliance_of(3)>=0 and old_pact_sim.alliance_of(3)==old_pact_sim.alliance_of(5),"legacy accords become alliances")
+ # v0.5.0 saves (264x168 over the same area) move to the finer grid without shifting.
+ var v05=JSON.parse_string(JSON.stringify(ftest.snapshot()))
+ v05.version="0.4";v05.grid_cols=264;v05.grid_rows=168;v05.cells=[];v05.fronts=[]
+ var v05_hq=80*264+100
+ var v05_pos=Vector2(100.5/264*1800.0,80.5/168*1140.0)
+ for id in range(264*168):
+  var owner=0 if id in [v05_hq,v05_hq+1,v05_hq+264,v05_hq+265] else -1
+  v05.cells.append({"owner":owner,"buildings":["industry"] if id==v05_hq else [],"positions":[[v05_pos.x,v05_pos.y]] if id==v05_hq else [],"job":{},"contest":{},"settle_until":0})
+ for n in range(v05.factions.size()):v05.factions[n].hq=v05_hq if n==0 else -1
+ var v05m=Sim.new()
+ check(v05m.restore(v05),"migrate v0.5.0 map")
+ var v05_new_hq=int(v05m.factions[0].hq)
+ check(v05m.cells[v05_new_hq].owner==0 and v05m.building_count(0,"industry")==1 and v05m.world.sectors[v05_new_hq].center.distance_to(v05_pos)<6.0,"v0.5 HQ and building stay in place")
+ check(v05m.owned(0).size()>=6,"v0.5 territory scales up to the finer grid")
  # Instantiate the real scene and exercise UI path, all tabs and drawing.
  var main=load("res://main.tscn").instantiate()
  root.add_child(main)
@@ -256,7 +311,7 @@ func run():
  check(not main.map_view._can_drop_data(screen,{"type":"building","kind":"industry"}),"reject occupied construction")
  main.refresh()
  await process_frame
- for t in ["sector","government","buildings","research","diplomacy","doctrine","campaign","archive","log"]:
+ for t in ["sector","government","buildings","diplomacy","log"]:
   main.set_tab(t)
   await process_frame
  check(main.funds_label.text.begins_with("DOLLARS  $") and main.troop_label.text.begins_with("SOLDIERS"),"new resource labels")
@@ -274,10 +329,19 @@ func run():
  map_view.zoom_by(2.0,anchor);map_view._process(0.016)
  check(map_view.zoom>old_zoom and map_view.zoom<map_view.zoom_target,"camera zoom eases instead of snapping")
  map_view.zoom_by(100.0,anchor)
- check(map_view.zoom_target==12.0,"deeper map zoom")
+ check(map_view.zoom_target==16.0,"deeper map zoom")
  map_view.fit()
- for kind in main.sim.BUILDINGS:
+ check(main.build_cards.size()==3,"only three simple buildings in the palette")
+ check(not "influence_label" in main,"no influence counter")
+ for kind in main.sim.PLAYABLE_BUILDINGS:
   check(main.build_cards[kind].text.contains("$") and main.build_cards[kind].text.contains(main.sim.BUILDINGS[kind].short),"building card shows cost and effect "+kind)
+ main.sim.day=2;main.sim.tick();main.refresh()
+ check(main.decision_panel.visible and main.decision_box.get_child_count()>3,"decision pops up on the map")
+ main.sim.factions[0].funds=5000;main.refresh()
+ main.answer_decision(true)
+ check(not main.decision_panel.visible and main.sim.upgrade_level(0,"logistics")==1,"answering hides the pop-up")
+ main.rival=2;main.set_tab("diplomacy")
+ await process_frame
  main.show_building_guide()
  check(main.tab=="buildings" and main.right_panel.visible,"building guide available")
  main.set_speed(2)
@@ -287,10 +351,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.5.1"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.5.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.6.1"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.6.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.5.1"
+ var tag="v0.6.1"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -308,17 +372,17 @@ func run():
  archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
  var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
  var sha=FileAccess.get_sha256(fixture)
- var manifest={"schema":1,"tag":"v0.5.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ var manifest={"schema":1,"tag":"v0.6.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
  check(u.parse_manifest(manifest),"valid compressed manifest")
  check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
- check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.5.1/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.6.1/"+u.PACKAGE,"package uses fixed trusted URL")
  check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
  check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
  check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
  check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
  manifest.package.name="../evil.zip"
  check(not u.parse_manifest(manifest),"reject unexpected package path")
- manifest.package.name=u.PACKAGE;manifest.tag="v0.5.0"
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.6.0"
  check(not u.parse_manifest(manifest),"reject current version manifest")
  var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
  check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")

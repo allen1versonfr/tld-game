@@ -1,3 +1,14 @@
+## v0.6.0 — Simpler game, story decisions and alliances (in source, not yet released)
+
+- **Less going on.** Only two resources on screen: dollars and soldiers. Influence, research points, the escalation meter, the strategic doctrine system and the Research/Doctrine/Campaign/Archive tabs are gone. Sidebar tabs are now Territory, Alliances, Economy (plus Log). Declaring war is free.
+- **Three buildings:** Industry, Barracks (was Civic hub) and Fort (was Garrison). Laboratory, Shield network and Deterrence bureau are retired; existing ones in old saves stay on the map but can't be built.
+- **Research is now story decisions.** Eleven yes/no prompts pop up in the map's top-right corner between day 3 and day 70, each with a dollar price and a clear effect (faster spreading, +$8/day, +25% recruiting, +20% soldier capacity, stronger borders, cheaper attacks, trust with every government). The old charter/archive/accord story beats are now decisions too. "Ask me later" brings an unaffordable choice back in 3 days. The game doesn't pause. AI governments get the same choices and prices.
+- **Make your own alliances.** Found a named alliance for $100 and invite nations, or propose one directly. The Alliances tab shows before you click whether a nation would accept and why. Allies can't attack each other and each one adds $5/day. Leaving an alliance keeps the remaining members together.
+- **First negotiations.** Add $100 or $250 to an alliance or ceasefire offer to sweeten it; send aid ($60) to build trust; propose ceasefires with the same accept/refuse preview. AI governments invite you, ask you for ceasefires, form their own alliances and join wars their allies are fighting.
+- **Bigger map, same real area.** 352×224 = 78,848 ownership points (1.78× v0.5.0) over the same D.C./Northern Virginia/Maryland extent. Per-point costs, capacity, income and AI behavior were rescaled so pacing per square kilometer is similar. Closer camera on your HQ and up to 16× zoom.
+- **Win conditions:** hold half the map, or lead an alliance of 4+ nations that together holds half the map (from day 35); otherwise the best score on day 120. The "mutual collapse" ending is parked until a future crisis milestone.
+- Saves: v0.5.0 (264×168) saves migrate to the finer grid without moving buildings or HQs; older grids still migrate; old pairwise accords become alliances. New save file `tld_save_v060.json`; older files are kept.
+
 ## v0.5.0 — Regional expansion & government
 
 - Map covers a wider Washington metro extent (~80.5 × 51 km), 264×168 (44,352) invisible ownership points, new town labels, expanded river context, closer HQ focus and up to 12× zoom.

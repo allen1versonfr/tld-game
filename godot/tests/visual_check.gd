@@ -47,5 +47,10 @@ func run():
  main.map_view.zoom_by(2.8,main.map_view.to_screen(world.sectors[hq].center))
  await create_timer(0.8).timeout
  await capture("zoom.png")
+ main.rival=2;main.right_panel.visible=true;main.set_tab("diplomacy")
+ await create_timer(0.3).timeout
+ main.right_scroll.scroll_vertical=320
+ await create_timer(0.3).timeout
+ await capture("alliances.png")
  print("Native graphical check: PASS")
  quit()

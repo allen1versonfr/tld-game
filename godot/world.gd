@@ -2,8 +2,8 @@ extends RefCounted
 ## Geographic backdrop is generalized and political sectors are entirely fictional.
 const WIDTH = 1800.0
 const HEIGHT = 1140.0
-const COLS = 264
-const ROWS = 168
+const COLS = 352
+const ROWS = 224
 const MAP_WIDTH_KM=80.5
 const LAND = Rect2(-77.58, 38.67, 0.93, 0.46)
 const LEGACY_LAND = Rect2(-77.30, 38.765, 0.56, 0.27)
