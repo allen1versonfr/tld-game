@@ -16,7 +16,9 @@ function Write-UpdateLog([string]$Message) {
  try { Add-Content -LiteralPath $Log -Value ("{0:o} {1}" -f (Get-Date),$Message) -Encoding UTF8 } catch {}
 }
 function Write-State([string]$State) {
- Set-Content -LiteralPath $Status -Value $State -Encoding ASCII
+ $temporary=$Status+'.tmp.'+[Guid]::NewGuid().ToString('N')
+ [IO.File]::WriteAllText($temporary,$State,[Text.Encoding]::ASCII)
+ if (Test-Path -LiteralPath $Status) { [IO.File]::Replace($temporary,$Status,$null,$true) } else { [IO.File]::Move($temporary,$Status) }
 }
 function Test-Digest([string]$Path,[string]$Expected) {
  return (Test-Path -LiteralPath $Path -PathType Leaf) -and ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() -eq $Expected.ToLowerInvariant())
