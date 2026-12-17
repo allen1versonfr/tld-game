@@ -28,6 +28,6 @@ Tests: `godot --headless --path godot --script res://tests/smoke.gd`. Optional r
 Release automation builds and tests on main, then publishes a stable release if the project version is new. Never overwrite an existing version; bump the version in project.godot, export_presets.cfg and updater.gd.
 
 ## Limitations
-Headless scene and simulation tests cover game mechanics and updater metadata. The release workflow also exercises the installer with real Windows processes and temporary binaries. Software OpenGL graphical checks evaluate layout separately from headless tests. Interactive gameplay, hardware frame pacing, and the complete downloader-to-installer flow still need testing on a physical Windows system. Game balance and map readability are subject to playtest feedback.
+Headless scene and simulation tests cover game mechanics and updater metadata. The release workflow also exercises the installer with real Windows processes and temporary binaries. Native software OpenGL graphical checks at 1920×1080 and 1440×900 were rendered and inspected, and CI verified the Windows release and public update ZIP hash. Interactive gameplay, hardware frame pacing, and the complete downloader-to-installer flow still need testing on a physical Windows system. Game balance and map readability are subject to playtest feedback.
 
 See [the living development roadmap](../ROADMAP.md) and [contributor handoff](../AGENTS.md) before continuing work.

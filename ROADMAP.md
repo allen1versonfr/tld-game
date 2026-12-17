@@ -2,8 +2,7 @@
 
 **Maintainer:** Ali  
 **Updated:** 2026-12-17  
-**Previous stable release:** [v0.4.4 — Motion & scale](https://github.com/allen1versonfr/tld-game/releases/tag/v0.4.4). Godot smoke suite, graphical layout at 1080p and 1440×900, Windows installer test, export, publish and public ZIP integrity checks passed. Actual Windows hardware frame pacing and Ali's playtest remain pending.
-**Current source milestone:** v0.5.0 — Regional expansion & government. Windows release gate pending.
+**Current stable release and source milestone:** [v0.5.0 — Regional expansion & government](https://github.com/allen1versonfr/tld-game/releases/tag/v0.5.0). Native smoke suite, 1080p and 1440×900 graphical checks, Windows installer cleanup/rollback test, Windows export, release publication, and public update ZIP integrity checks passed. Physical Windows hardware playtest pending.
 **Platform:** Native Godot 4.8, Windows x64, single-player against AI. No HTML game.
 
 This is the authoritative backlog for the game. Update its status and the changelog with each meaningful revision. Keep releases small and playable so Ali can steer the next iteration by actually playing. Do not promise a feature or mark it shipped unless tested and present in the release.
@@ -40,7 +39,7 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 | 0.4.2 broad spreading & map | Released | 96×60 ownership resolution, broad local waves that spend commitment rather than stopping at exact target, same map extent, scale bar and place labels; legacy-grid save migration. User says closer to intended gameplay. |
 | 0.4.3 buildings & clarity | Released | All six building cards state price/time/effect; building guide, valid/invalid placement reason, visible completion, soldiers/dollars naming, garrison adjacency benefit, explicit research and operation rejection feedback. Godot smoke suite and Windows release workflow passed. |
 | 0.4.4 motion & scale | Released | 144×90 (12,960 points), unchanged geographic extent; 75 ms spreading updates, GPU interpolated ownership textures, incremental frontier/settlement caches, smooth zoom/pan, 8× max zoom and closer HQ focus; larger outlined map labels, prominent total soldiers / capacity bar, available vs deployed breakdown, fractional-day recruitment, and save migration from 96×60 and 64×40. Windows CI and local graphical checks passed; actual Windows playtest remains pending. |
-| 0.5.0 regional expansion & government | In source, release gate pending | Wider metro extent and 44,352 points, eight fictional powers with stronger color contrast, upgradeable HQ economy/recruitment, faster opening, continuously credited money, original SFX and updater backup cleanup. |
+| 0.5.0 regional expansion & government | Released | Wider metro extent and 44,352 points, eight fictional powers with stronger color contrast, upgradeable HQ economy/recruitment, faster opening, continuously credited money, original SFX and updater backup cleanup. |
 | 0.5.x early-game tuning | Next — highest product priority | Ali plays first five minutes in Standard difficulty. Assess starting money, recruit rate, amount/duration of growth, building payback, AI pressure, clarity and sound. Keep default growth broad. |
 | 0.6 economy & development | Planned | Improve meaningful choices: facility upgrades/limits if warranted, differentiated economic and research development, construction overview/queue, net income and recruitment breakdown. Avoid extra resource types unless playtesting demonstrates need. |
 | 0.7 AI & diplomacy | Planned | More differentiated fictional factions, understandable proposals and responses, strategic priorities, alliances and ceasefires, difficulty tuning, anti-stalemate and negotiated outcomes. AI obeys the same game rules; no hidden instantaneous claims. |
@@ -61,7 +60,7 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 
 ## Performance baseline
 
-The synthetic 50-pulse CPU benchmark measured median update time of 40.62 ms in v0.4.3 and 1.44 ms in v0.4.4, with comparable changed point counts and a higher grid resolution. It does not measure FPS on Ali’s PC. [Benchmark and reproducibility instructions](docs/PERFORMANCE.md).
+The separate v0.5.0 test with eight active powers, continuous income/recruitment, and 44,352 points measured median 2.35 ms and p95 2.59 ms for 50 CPU-side pulses (3,873 claimed points); not a controlled comparison or GPU FPS. The synthetic 50-pulse CPU benchmark measured median update time of 40.62 ms in v0.4.3 and 1.44 ms in v0.4.4, with comparable changed point counts and a higher grid resolution. It does not measure FPS on Ali’s PC. [Benchmark and reproducibility instructions](docs/PERFORMANCE.md).
 
 ## Verification / release gates
 
