@@ -22,7 +22,7 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 - Buildings must be drag-and-drop, with clear costs, construction times, requirements and effects.
 - The user-facing manpower resource is **soldiers**, and money is **dollars** (USD-style $ notation); preserve internal save compatibility.
 - After v0.4.3 Ali reported choppy movement, asked for larger playable scale within the same area, readable gameplay text, and live soldiers/current maximum capacity. Re-reviewed the gameplay recording: ongoing border spread, continuously recruiting troops, visible commitments/recall, strong territorial labels, and a zoomed-in map are the transferable interaction principles. Keep the game original; do not reproduce the reference UI or assets.
-- Ali wants a working in-game GitHub updater, not repeated manual patches. The source and releases may be public.
+- Ali wants a working in-game GitHub updater, not repeated manual patches. The source and releases may be public. Future update installations should not keep a previous local game EXE once the new version is successfully installed, verified and launched. Temporary rollback copies are acceptable during installation; preserve saves and GitHub release history.
 - The user provided a ~3-minute gameplay recording: early territorial growth, commitment-driven operations, passive recruitment, construction, diplomacy and active AI were the main lessons. Do not publish or store that user recording in the repo.
 
 ## Milestones and acceptance checks
@@ -49,10 +49,11 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 
 1. Read the current version and CHANGELOG, inspect recent commits and Issues if available, then ask Ali for the latest playtest complaints if none are provided. Never restart the prototype wholesale.
 2. Have Ali play v0.4.4. Check if border/camera motion is smooth on his Windows PC, the closer camera view feels large enough, faction labels and soldiers/capacity are readable, and settlement/recruitment/balance match his desired pacing. Confirm the updater works on his actual Windows PC.
-3. Tune 0.5 against an observable early-game session: can a new player found HQ, expand twice, construct meaningful buildings, and understand available/committed soldiers and money without a tutorial wall? Compare timing and AI pressure; keep the same map.
-4. Add an economy/recruitment breakdown in the UI and a compact construction list when user feedback supports it. Keep the bottom palette and map as the primary interaction.
-5. Address AI and pacing before adding new strategic systems; maintain deterministic saves and headless tests.
-6. Update this roadmap and the changelog for every release and note any changed priorities from Ali.
+3. In the next release, update the Windows installer to remove its own previous/staged EXE after verified successful replacement and launch. Test that a successful update leaves only the current game executable, and failed/incomplete installs retain recovery and saves.
+4. Tune 0.5 against an observable early-game session: can a new player found HQ, expand twice, construct meaningful buildings, and understand available/committed soldiers and money without a tutorial wall? Compare timing and AI pressure; keep the same map.
+5. Add an economy/recruitment breakdown in the UI and a compact construction list when user feedback supports it. Keep the bottom palette and map as the primary interaction.
+6. Address AI and pacing before adding new strategic systems; maintain deterministic saves and headless tests.
+7. Update this roadmap and the changelog for every release and note any changed priorities from Ali.
 
 ## Performance baseline
 
