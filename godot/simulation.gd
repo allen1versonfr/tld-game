@@ -12,10 +12,10 @@ const FACTIONS = [
 const BUILDINGS = {
  "industry":{"name":"Industry","icon":"I","cost":65,"days":2,"cash":9,"short":"+$9/day","detail":"Generates $9 every game day. Build industry to finance your next facilities."},
  "lab":{"name":"Laboratory","icon":"R","cost":75,"days":3,"research":3,"short":"+3 research/day","detail":"Produces 3 research points per game day for the Research branches."},
- "civic":{"name":"Civic hub","icon":"C","cost":55,"days":2,"influence":2,"capacity":1100,"recruit":110,"short":"+1,100 soldier cap","detail":"Increases the soldier capacity by 1,100, recruits 110 additional soldiers per day, and produces 2 influence per day."},
- "guard":{"name":"Garrison","icon":"G","cost":60,"days":2,"capacity":160,"defense":2,"adjacent_defense":1,"short":"Local defense + soldiers","detail":"Adds 160 to soldier capacity, strengthens its own ground by 2 defense, and adds 1 defense to each neighboring owned point."},
+ "civic":{"name":"Civic hub","icon":"C","cost":55,"days":2,"influence":2,"capacity":1100,"recruit":110,"short":"+1,100 capacity","detail":"Increases the soldier capacity by 1,100, recruits 110 additional soldiers per day, and produces 2 influence per day."},
+ "guard":{"name":"Garrison","icon":"G","cost":60,"days":2,"capacity":160,"defense":2,"adjacent_defense":1,"short":"+Defense / +160 cap","detail":"Adds 160 to soldier capacity, strengthens its own ground by 2 defense, and adds 1 defense to each neighboring owned point."},
  "shield":{"name":"Shield network","icon":"S","cost":95,"days":3,"mitigation":18,"short":"Crisis protection","detail":"Reduces the dollar loss from a rival strategic challenge by $18 per shield (minimum $10 loss). Having at least one also reduces stability damage."},
- "program":{"name":"Deterrence bureau","icon":"D","cost":110,"days":3,"short":"Unlocks strategic projects","detail":"Allows commissioning fictional strategic assets in the Doctrine panel. Requires Strategic Program research level 1; a project costs $90 and 24 research."}
+ "program":{"name":"Deterrence bureau","icon":"D","cost":110,"days":3,"short":"Strategic projects","detail":"Allows commissioning fictional strategic assets in the Doctrine panel. Requires Strategic Program research level 1; a project costs $90 and 24 research."}
 }
 const TECH = [
  ["Infrastructure","industry","+$3 per day per level"],
@@ -50,6 +50,14 @@ var stats = {"claims":0,"builds":0,"research":0,"contests":0,"accords":0,"projec
 var seed_value = 1
 var owned_cache:Array = []
 var territory_revision=0
+var terrain_epoch=0
+var terrain_dirty:Dictionary={}
+var frontier_cache:Array=[{},{},{},{},{},{}]
+var center_sums:Array=[Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO]
+var facility_points:Dictionary={}
+var settling_points:Dictionary={}
+var unsettled_by_faction:Array=[0,0,0,0,0,0]
+var recruit_credit:Array=[0.0,0.0,0.0,0.0,0.0,0.0]
 var expansion_target=-1
 var expansion_message=""
 var order_error=""
@@ -60,32 +68,55 @@ var offers:Dictionary={}
 const OPENING_TRUCE=10
 const CAMPAIGN_LIMIT=120
 const MAX_FRONTS=4
-const NEUTRAL_COST=6
-const DENSITY_SCALE=2.25
-const AREA_UNIT=36.0
+const NEUTRAL_COST=3
+const DENSITY_SCALE=5.0625
+const AREA_UNIT=81.0
 const TARGET_RADIUS=3
+func update_frontier_point(id:int):
+ var owner=int(cells[id].owner)
+ for cache in frontier_cache:cache.erase(id)
+ for nb in world.sectors[id].neighbors:
+  var n=int(cells[nb].owner)
+  if n>=0 and n!=owner:frontier_cache[n][id]=true
 func change_owner(id:int,n:int):
  var old=int(cells[id].owner)
  if old==n:return
- if old>=0:owned_cache[old].erase(id)
+ var point:Vector2=world.sectors[id].center
+ if old>=0:
+  owned_cache[old].erase(id);center_sums[old]-=point
+  if settling_points.has(id):unsettled_by_faction[old]-=1
  cells[id].owner=n
- if n>=0:owned_cache[n].append(id)
- territory_revision+=1
+ if n>=0:
+  owned_cache[n].append(id);center_sums[n]+=point
+  if settling_points.has(id):unsettled_by_faction[n]+=1
+ update_frontier_point(id)
+ for nb in world.sectors[id].neighbors:update_frontier_point(nb)
+ territory_revision+=1;terrain_dirty[id]=true
+func territory_center(n:int)->Vector2:
+ return center_sums[n]/maxi(1,owned_cache[n].size())
 func territory_percent(n:int)->float:
  return owned(n).size()*100.0/cells.size()
-func rebuild_ownership():
+func reset_caches():
  owned_cache=[[],[],[],[],[],[]]
+ frontier_cache=[{},{},{},{},{},{}]
+ center_sums=[Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO,Vector2.ZERO]
+ facility_points.clear();settling_points.clear();unsettled_by_faction=[0,0,0,0,0,0];terrain_dirty.clear();terrain_epoch+=1;territory_revision+=1
+func rebuild_ownership():
+ reset_caches()
  for id in range(cells.size()):
   var n=int(cells[id].owner)
-  if n>=0 and n<6:owned_cache[n].append(id)
- territory_revision+=1
+  if n>=0 and n<6:
+   owned_cache[n].append(id);center_sums[n]+=world.sectors[id].center
+  if not cells[id].buildings.is_empty() or not cells[id].job.is_empty() or not cells[id].contest.is_empty():facility_points[id]=true
+  if int(cells[id].get("settle_until",0))>day:mark_settling(id)
+ for id in range(cells.size()):update_frontier_point(id)
 func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, seed_number: int = 12345):
  seed_value = seed_number
  rng.seed = seed_number
  day = 1; tension = 6; difficulty = level; founded = false; sandbox = is_sandbox; ending = ""; pending_story = -1; story_index=0;story_choices.clear()
  stats = {"claims":0,"builds":0,"research":0,"contests":0,"accords":0,"projects":0}
  events.clear(); factions.clear(); cells.clear(); relations.clear()
- owned_cache=[[],[],[],[],[],[]];expansion_target=-1;expansion_message="";fronts.clear();offers.clear();order_error="";next_front_id=1;commit_percent=35;territory_revision+=1
+ reset_caches();recruit_credit=[0.0,0.0,0.0,0.0,0.0,0.0];expansion_target=-1;expansion_message="";fronts.clear();offers.clear();order_error="";next_front_id=1;commit_percent=35;territory_revision+=1
  for f in FACTIONS:
   factions.append({"name":f.name,"color":f.color,"trait":f.trait,"funds":250,"troops":2200,"influence":68,"research":32,"stability":76.0,"tech":{"industry":0,"admin":0,"science":0,"defense":0,"deterrence":0,"accord":0},"stock":0,"project_end":0,"hq":-1,"actions":0})
  factions[0].name=name_text.strip_edges().left(32) if not name_text.strip_edges().is_empty() else "Your Republic"
@@ -108,13 +139,13 @@ func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, 
 func establish(n:int,id:int):
  if id<0 or id>=cells.size() or cells[id].owner!=-1: return false
  change_owner(id,n)
- cells[id].buildings=["industry"]
+ cells[id].buildings=["industry"];facility_points[id]=true
  var hq_center=world.sectors[id].center
  cells[id].positions=[[hq_center.x,hq_center.y]]
  # Seed a compact contiguous patch, independent of player expansion.
  var queue=[id]
  var marked={id:true}
- for step in range(3):
+ for step in range(5):
   var next=[]
   for i in queue:
    for nb in world.sectors[i].neighbors:
@@ -141,22 +172,29 @@ func adjacent(n:int,id:int)->bool:
   if cells[i].owner==n:return true
  return false
 func border(n:int,owner:int=-2)->Array:
- var seen={}
+ if n<0 or n>=6:return []
  var out=[]
- for i in owned(n):
-  for j in world.sectors[i].neighbors:
-   if cells[j].owner!=n and (owner==-2 or cells[j].owner==owner) and not seen.has(j):
-    seen[j]=true;out.append(j)
+ for id in frontier_cache[n]:
+  if owner==-2 or int(cells[id].owner)==owner:out.append(id)
  return out
 func building_count(n:int,kind:String)->int:
  var total=0
- for i in owned(n):total+=cells[i].buildings.count(kind)
+ for i in facility_points:
+  if int(cells[i].owner)==n:total+=cells[i].buildings.count(kind)
  return total
+func mark_settling(id:int):
+ if settling_points.has(id):return
+ settling_points[id]=true
+ var owner=int(cells[id].owner)
+ if owner>=0:unsettled_by_faction[owner]+=1
+func settle_expired():
+ for id in settling_points.keys():
+  if int(cells[id].settle_until)<=day:
+   var owner=int(cells[id].owner)
+   if owner>=0:unsettled_by_faction[owner]-=1
+   settling_points.erase(id);territory_revision+=1;terrain_dirty[id]=true
 func settled_area(n:int)->int:
- var count=0
- for id in owned(n):
-  if int(cells[id].get("settle_until",0))<=day:count+=1
- return count
+ return owned(n).size()-int(unsettled_by_faction[n])
 func troop_capacity(n:int)->int:
  return 3000+roundi(settled_area(n)/DENSITY_SCALE*65)+building_count(n,"civic")*BUILDINGS.civic.capacity+building_count(n,"guard")*BUILDINGS.guard.capacity
 func troop_regen(n:int)->int:
@@ -167,10 +205,11 @@ func committed(n:int)->int:
   if int(f.owner)==n:count+=int(f.troops)
  return count
 func available_troops(n:int)->int:return int(factions[n].troops)
+func total_soldiers(n:int)->int:return available_troops(n)+committed(n)
 func build_cost(n:int,kind:String)->int:
  var count=building_count(n,kind)
- for id in owned(n):
-  if cells[id].job.get("kind","")==kind:count+=1
+ for id in facility_points:
+  if int(cells[id].owner)==n and cells[id].job.get("kind","")==kind:count+=1
  return roundi(BUILDINGS[kind].cost*(1.0+minf(count,8)*0.23))
 func income(n:int)->Dictionary:
  var v=factions[n]
@@ -228,13 +267,17 @@ func route_distance(n:int,target:int,enemy:int=-1)->PackedInt32Array:
     d[nb]=d[i]+1;q.append(nb)
  return d
 func select_anchor(n:int,target:int,enemy:int)->int:
- var field=route_distance(n,target,enemy)
- var best=-1;var closest=INF
- for id in border(n,enemy):
-  if field[id]<0:continue
-  var score_value=float(field[id])+world.sectors[id].center.distance_to(world.sectors[target].center)/world.WIDTH
-  if score_value<closest:closest=score_value;best=id
- return best
+ if target<0 or target>=cells.size() or int(cells[target].owner)!=enemy:return -1
+ if frontier_cache[n].has(target):return target
+ var seen=PackedByteArray();seen.resize(cells.size());seen[target]=1
+ var queue=PackedInt32Array([target]);var head=0
+ while head<queue.size():
+  var id=queue[head];head+=1
+  if frontier_cache[n].has(id):return id
+  for nb in world.sectors[id].neighbors:
+   if seen[nb]==0 and int(cells[nb].owner)==enemy:
+    seen[nb]=1;queue.append(nb)
+ return -1
 func reachable_front(n:int,target:int,enemy:int)->bool:return select_anchor(n,target,enemy)>=0
 func reject_order(n:int,text:String)->bool:
  if n==0:order_error=text
@@ -278,7 +321,7 @@ func wave_candidates(f:Dictionary,budget:int)->Array:
  var aim:Vector2=world.sectors[int(f.target)].center-origin_pos
  var direction=aim.normalized()
  var spacing=world.WIDTH/world.COLS
- var radius=(6.0+sqrt(float(maxi(0,int(f.progress))))*1.75)*spacing
+ var radius=(9.0+sqrt(float(maxi(0,int(f.progress))))*1.75)*spacing
  var candidates:Array=[]
  for id in border(n,enemy):
   var offset:Vector2=world.sectors[id].center-origin_pos
@@ -299,8 +342,8 @@ func capture_front_point(f:Dictionary,id:int)->bool:
  var cost=neutral_soldier_cost(n)
  if enemy>=0:
   var defender=available_troops(enemy)
-  var land=maxi(1,owned(enemy).size())
-  cost=clampi(12+roundi(float(defender)/land*0.46)+strength(enemy,id)*5,18,85)
+  var land=maxf(1.0,owned(enemy).size()/2.25)
+  cost=clampi(roundi((12+float(defender)/land*0.46+strength(enemy,id)*5)/2.25),8,38)
   if int(f.troops)<cost:return false
   factions[enemy].troops=maxi(0,defender-roundi(cost*0.55))
   cells[id].settle_until=day+4
@@ -311,6 +354,7 @@ func capture_front_point(f:Dictionary,id:int)->bool:
   if n==0:stats.claims+=1
  f.troops-=cost
  change_owner(id,n)
+ if enemy>=0:mark_settling(id)
  f.last=id;f.progress+=1;factions[n].actions+=1
  return true
 func expansion_step(budget:int=3)->int:
@@ -325,9 +369,18 @@ func expansion_step(budget:int=3)->int:
   if candidates.is_empty():
    recall_front(int(f.id),"No open frontier");continue
   var captured=0
+  var taken:Array=[]
+  var center=Vector2.ZERO
   for id in candidates:
    if int(cells[id].owner)!=enemy or not adjacent(n,id):continue
-   if capture_front_point(f,id):grown+=1;captured+=1
+   if capture_front_point(f,id):
+    grown+=1;captured+=1;taken.append(id);center+=world.sectors[id].center
+  if captured>0:
+   center/=captured
+   var nearest=INF
+   for id in taken:
+    var distance=world.sectors[id].center.distance_squared_to(center)
+    if distance<nearest:nearest=distance;f.last=id
   if captured==0 or int(f.troops)<neutral_soldier_cost(n):
    recall_front(int(f.id),"Committed soldiers exhausted")
  sync_expansion_marker()
@@ -359,6 +412,7 @@ func build(n:int,id:int,kind:String,position:Vector2=Vector2.INF)->bool:
  var b=BUILDINGS[kind]
  pay(n,build_cost(n,kind))
  var pos=position if position.is_finite() and world.hit(position)==id else world.sectors[id].center
+ facility_points[id]=true
  cells[id].job={"kind":kind,"start":day,"end":day+b.days,"owner":n,"position":[pos.x,pos.y]}
  factions[n].actions+=1
  if n==0:stats.builds+=1
@@ -450,15 +504,14 @@ func ai(n:int):
  if not neutral.is_empty() and available_troops(n)>350 and fronts.filter(func(f):return int(f.owner)==n and int(f.enemy)==-1).size()<2:
   var target=int(neutral[rng.randi_range(0,neutral.size()-1)])
   var visited={target:true}
-  for step in range(12 if difficulty==0 else 19 if difficulty==1 else 25):
+  for step in range(18 if difficulty==0 else 28 if difficulty==1 else 38):
    var options=world.sectors[target].neighbors.filter(func(id):return int(cells[id].owner)==-1 and not visited.has(id))
    if options.is_empty():break
    target=int(options[rng.randi_range(0,options.size()-1)]);visited[target]=true
-  choices.append({"w":88 if land.size()<360 else 64,"kind":"claim","id":target})
+  choices.append({"w":88 if land.size()<810 else 64,"kind":"claim","id":target})
+ var available=land.filter(func(id):return cells[id].job.is_empty() and cells[id].buildings.is_empty() and int(cells[id].settle_until)<=day)
  for kind in types:
-  if (kind=="program" and v.tech.deterrence<1) or not can_pay(n,build_cost(n,kind)):continue
-  var available=land.filter(func(id):return cells[id].job.is_empty() and cells[id].buildings.is_empty() and int(cells[id].settle_until)<=day)
-  if available.is_empty():continue
+  if available.is_empty() or (kind=="program" and v.tech.deterrence<1) or not can_pay(n,build_cost(n,kind)):continue
   var weight=36
   if kind=="industry" and building_count(n,kind)<3:weight=78 if n==2 else 61
   if kind=="lab" and building_count(n,kind)<2:weight=75 if n==4 else 59
@@ -525,21 +578,31 @@ func check_end():
  elif not sandbox and day>=35 and relations[0].filter(func(r):return r.status=="accord").size()>=3 and factions[0].tech.accord>=2 and tension<25:ending="The new accord"
  elif not sandbox and day>=CAMPAIGN_LIMIT:
   ending="Regional leadership" if score(0)>=range(1,6).map(func(i):return score(i)).max() else "A divided region"
-func tick():
+func recruit_step(day_fraction:float):
  if not founded or not ending.is_empty():return
- day+=1
+ for n in range(6):
+  if owned(n).is_empty():continue
+  var room=maxi(0,troop_capacity(n)-total_soldiers(n))
+  if room==0:
+   recruit_credit[n]=0.0;continue
+  var credit=float(recruit_credit[n])+troop_regen(n)*day_fraction
+  var gained=mini(room,int(credit))
+  factions[n].troops+=gained
+  recruit_credit[n]=credit-gained if gained<room else 0.0
+func tick(recruit_daily:bool=true):
+ if not founded or not ending.is_empty():return
+ day+=1;settle_expired()
+ if recruit_daily:recruit_step(1.0)
  for n in offers.keys():
   if int(offers[n])<=day:offers.erase(n)
  for n in range(6):
   if owned(n).is_empty():continue
   var f=factions[n];var inc=income(n)
   for k in inc:f[k]=mini(30000,int(f[k])+inc[k])
-  f.troops=mini(maxi(0,troop_capacity(n)-committed(n)),int(f.troops)+troop_regen(n))
   if f.project_end>0 and day>=f.project_end:
    f.project_end=0;f.stock+=1;tension=minf(100,tension+3);dispatch(f.name+" added a strategic asset.")
- for id in range(cells.size()):
+ for id in facility_points.keys():
   var c=cells[id]
-  if int(c.settle_until)==day:territory_revision+=1
   if not c.job.is_empty() and day>=c.job.end:
    if c.owner==c.job.owner:
     var finished=str(c.job.kind)
@@ -553,7 +616,8 @@ func tick():
     for nb in world.sectors[id].neighbors:
      if cells[nb].owner==a:power+=cells[nb].buildings.count("guard")
     if power+rng.randi_range(0,2)>=strength(b,id)+rng.randi_range(0,2):
-     change_owner(id,a);c.settle_until=day+4;c.job={};dispatch(factions[a].name+" secured a disputed sector.")
+     change_owner(id,a);c.settle_until=day+4;mark_settling(id);c.job={};dispatch(factions[a].name+" secured a disputed sector.")
+  if c.buildings.is_empty() and c.job.is_empty() and c.contest.is_empty():facility_points.erase(id)
  for n in range(1,6):
   if (day+n)%[3,2,1][difficulty]==0:ai(n)
  var conflicts=0;var accords=0;var stocks=0
@@ -574,7 +638,7 @@ func decide(choice:int):
  story_choices.append({"day":day,"decision":"Published records" if choice==0 else "Retained records","title":STORY[pending_story].title})
  story_index+=1;pending_story=-1;check_end()
 func snapshot()->Dictionary:
- return {"version":"0.4","grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers}
+ return {"version":"0.4","grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers,"recruit_credit":recruit_credit}
 func migrated_id(id:int,old_cols:int,old_rows:int)->int:
  if id<0 or id>=old_cols*old_rows:return -1
  var col=id%old_cols;var row=id/old_cols
@@ -582,7 +646,7 @@ func migrated_id(id:int,old_cols:int,old_rows:int)->int:
 func restore(data:Dictionary)->bool:
  if data.get("version","") not in ["0.3","0.4"] or not data.has_all(["day","tension","factions","cells","relations","events","stats","story_index","pending_story","story_choices","rng_state","founded","difficulty","sandbox","ending"]):return false
  var old_cols=int(data.get("grid_cols",64));var old_rows=int(data.get("grid_rows",40))
- if not ((old_cols==64 and old_rows==40) or (old_cols==world.COLS and old_rows==world.ROWS)):return false
+ if not ((old_cols==64 and old_rows==40) or (old_cols==96 and old_rows==60) or (old_cols==world.COLS and old_rows==world.ROWS)):return false
  if not data.factions is Array or data.factions.size()!=6 or not data.cells is Array or data.cells.size()!=old_cols*old_rows or not data.relations is Array or data.relations.size()!=6:return false
  for f in data.factions:
   if not f is Dictionary or not f.has_all(["name","color","tech","funds","influence","research","stability","stock","project_end","hq","actions","trait"]):return false
@@ -604,13 +668,13 @@ func restore(data:Dictionary)->bool:
    var at=migrated_id(old_id,old_cols,old_rows)
    for i in range(source.buildings.size()):
     var pos=source.positions[i] if i<source.positions.size() else [world.sectors[at].center.x,world.sectors[at].center.y]
-    var scaled=Vector2(float(pos[0]),float(pos[1])*world.HEIGHT/682.0)
+    var scaled=Vector2(float(pos[0]),float(pos[1])*world.HEIGHT/(682.0 if old_cols==64 else 670.0))
     var here=world.hit(scaled)
     if here<0 or int(cells[here].owner)!=int(source.owner):here=at;scaled=world.sectors[here].center
     cells[here].owner=int(source.owner);cells[here].buildings.append(source.buildings[i]);cells[here].positions.append([scaled.x,scaled.y])
    if not source.job.is_empty():
     var j=source.job.duplicate(true);var pos=j.position
-    var scaled=Vector2(float(pos[0]),float(pos[1])*world.HEIGHT/682.0);var here=world.hit(scaled)
+    var scaled=Vector2(float(pos[0]),float(pos[1])*world.HEIGHT/(682.0 if old_cols==64 else 670.0));var here=world.hit(scaled)
     if here<0 or int(cells[here].owner)!=int(source.owner):here=at;scaled=world.sectors[here].center
     j.position=[scaled.x,scaled.y];cells[here].job=j
    if not source.contest.is_empty():cells[at].contest=source.contest
@@ -621,14 +685,18 @@ func restore(data:Dictionary)->bool:
   c.owner=int(c.owner);c.settle_until=int(c.get("settle_until",0))
  for f in factions:f.troops=int(f.get("troops",2200))
  rng.state=int(data.rng_state)
- rebuild_ownership();fronts=[];offers={};next_front_id=1;commit_percent=clampi(int(data.get("commit_percent",35)),10,100)
+ rebuild_ownership();recruit_credit=[0.0,0.0,0.0,0.0,0.0,0.0]
+ var saved_credit=data.get("recruit_credit",[])
+ if saved_credit is Array and saved_credit.size()==6:
+  for n in range(6):recruit_credit[n]=clampf(float(saved_credit[n]),0.0,0.999999)
+ fronts=[];offers={};next_front_id=1;commit_percent=clampi(int(data.get("commit_percent",35)),10,100)
  for f in data.get("fronts",[]):
   if f is Dictionary and f.has_all(["id","owner","target","enemy","troops","last","progress"]) and int(f.owner) in range(6) and int(f.target) in range(old_cols*old_rows) and int(f.enemy) in range(-1,6) and int(f.troops)>=0:
    for k in ["id","owner","target","enemy","troops","last","progress"]:f[k]=int(f[k])
    f.anchor=int(f.get("anchor",f.last if f.last>=0 else f.target))
    if legacy:
     for k in ["target","last","anchor"]:f[k]=migrated_id(int(f[k]),old_cols,old_rows)
-    f.progress=roundi(f.progress*DENSITY_SCALE)
+    f.progress=roundi(f.progress*float(world.COLS*world.ROWS)/(old_cols*old_rows))
    if f.anchor<0 or f.anchor>=cells.size():f.anchor=f.target
    fronts.append(f);next_front_id=maxi(next_front_id,int(f.id)+1)
  for k in data.get("offers",{}):

@@ -2,8 +2,8 @@ extends RefCounted
 ## Geographic backdrop is generalized and political sectors are entirely fictional.
 const WIDTH = 1080.0
 const HEIGHT = 670.0
-const COLS = 96
-const ROWS = 60
+const COLS = 144
+const ROWS = 90
 const MAP_WIDTH_KM=48.5
 const LAND = Rect2(-77.30, 38.765, 0.56, 0.27)
 const RIVER = [
@@ -24,7 +24,11 @@ const PLACE_LABELS=[
  ["ARLINGTON",-77.090,38.881],["ALEXANDRIA",-77.046,38.806],
  ["BETHESDA",-77.101,38.984],["SILVER SPRING",-77.027,38.991],
  ["COLLEGE PARK",-76.937,38.989],["BOWIE",-76.780,38.951],
- ["HYATTSVILLE",-76.946,38.955],["SEAT PLEASANT",-76.910,38.896]
+ ["HYATTSVILLE",-76.946,38.955],["SEAT PLEASANT",-76.910,38.896],
+ ["MERRIFIELD",-77.234,38.874],["MCLEAN",-77.177,38.934],["ANNANDALE",-77.196,38.830],
+ ["FOREST GLEN",-77.046,39.015],["TAKOMA PARK",-77.007,38.978],["GREENBELT",-76.875,39.004],
+ ["LANHAM",-76.861,38.968],["CAPITOL HEIGHTS",-76.916,38.885],["OXON HILL",-76.989,38.803],
+ ["FORESTVILLE",-76.874,38.845],["FAIRLAND",-76.958,39.029],["LINCOLNIA",-77.144,38.819]
 ]
 var sectors: Array = []
 var boundary = PackedVector2Array()

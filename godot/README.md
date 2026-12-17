@@ -1,4 +1,4 @@
-# The Last Doctrine — native v0.4.3
+# The Last Doctrine — native v0.4.4
 
 A standalone Windows Godot 4.8 (GDScript) single-player strategy playtest set in a fictional alternate future on the Washington metropolitan map.
 
@@ -8,24 +8,25 @@ A standalone Windows Godot 4.8 (GDScript) single-player strategy playtest set in
 - Select a commitment percentage (20–100%) and click any connected neutral destination. An operation spends committed fictional soldiers across a broad, connected local front. The click biases the wave in that direction; the wave keeps spreading until its soldiers or accessible frontier run out. The front and remaining committed soldiers are visible on the map. Click a second destination to create another operation, up to four simultaneously. Clicking the same target reinforces that operation.
 - Click rival territory after the opening truce to start a continuous territorial contest, if you have a connected route and are not allied. Committed soldiers are spent as territory changes hands; newly conquered ground stabilizes over four game days before new construction is available. Recall an individual operation from the operations panel or all with Esc. Remaining soldiers return to your available soldier pool.
 - Drag buildings from the bottom palette onto open owned ground, or select a facility and click the map. Cards show the dollar cost, construction time and benefit. Hover or open Building guide for details; previews explain exactly why placement is unavailable. Costs increase as more of that facility are built. Civic hubs raise soldier capacity and recruitment rate; industry increases dollar income; research and abstract strategic projects remain available.
-- Right/middle drag pans, scroll zooms, Space pauses/resumes and 1/2/3 select speeds. C returns to command mode and I inspects territory. Panels hides or reveals the sidebar.
+- The large SOLDIERS total / capacity display includes deployed soldiers, with available and deployed counts separately below. Settled land and facilities increase capacity; recruitment fills it over time and pauses at cap.
+- Right/middle drag pans smoothly, scroll zooms up to 8×, Fit shows the full region; founding HQ smoothly focuses the camera nearby. Space pauses/resumes and 1/2/3 select speeds. C returns to command mode and I inspects territory. Panels hides or reveals the sidebar.
 - AI nations expand, invest, compete, and offer accords. Offers can be accepted or declined. Optional campaign archive dispatches do not automatically interrupt gameplay.
 - The game checks a compact release manifest from public GitHub Releases, falling back to the GitHub API. Click Updates, Download, then Save and install update. The updater shows progress and transfer speed, downloads a compressed ZIP where available, verifies the ZIP and executable SHA-256 digests/sizes, and waits for a Windows installer acknowledgment before closing. The installer retries temporary locks, retains a backup and records a log. Use Update folder or Open Releases if the game is in a non-writable folder. No token needed. If upgrading from a broken legacy updater, download v0.4.1 directly once.
-- Existing v0.3 saves can be loaded with fresh reserve defaults. v0.4.2 migrates 64×40 saves to 96×60 ownership resolution, preserving HQ and facilities, and uses a separate local save file. Active operations persist.
+- Existing v0.3 saves can be loaded with fresh reserve defaults. v0.4.4 migrates old 64×40 and 96×60 saves to 144×90, preserving HQ, facilities, and active operations; it writes a new local save file.
 
 ## Scope
-Five AI nations, continuous national borders over 5,760 invisible simulation points, shared troop-reserve operations, construction, diplomacy, research, local saves, a campaign with original lore and sandbox mode. The strategic crisis system remains deliberately abstract. v0.4.2 is an early playtest with adjustable pacing rather than a finished balance model.
+Five AI nations, continuous national borders over 12,960 invisible simulation points, shared troop-reserve operations, construction, diplomacy, research, local saves, a campaign with original lore and sandbox mode. The strategic crisis system remains deliberately abstract. v0.4.4 is an early playtest with adjustable pacing rather than a finished balance model.
 
 ## Geography
-D.C., Northern Virginia and Maryland geography with the official DC GIS boundary and generalized river lines, approximate broad-area place labels at closer zoom, and a reference distance scale. The geographic extent is unchanged; this is not a street-level GIS basemap. Gameplay territory points are fictional; no real facility, parcel or target data is included.
+D.C., Northern Virginia and Maryland geography with the official DC GIS boundary and generalized river lines, more approximate broad-area place labels at closer zoom and stylized relief (not measured elevation), and a reference distance scale. The geographic extent is unchanged; this is not a street-level GIS basemap. Gameplay territory points are fictional; no real facility, parcel or target data is included.
 Sources: https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/DC_Basemap/MapServer/0 and https://planning.dc.gov/sites/default/files/dc/sites/op/publication/attachments/06_EP_small.pdf
 
 ## Development
 Open project.godot in Godot 4.8 and run the main scene. Use the Windows Desktop preset and official Godot export templates.
-Tests: `godot --headless --path godot --script res://tests/smoke.gd`.
+Tests: `godot --headless --path godot --script res://tests/smoke.gd`. Optional rendered test: `godot --path godot --script res://tests/visual_check.gd`; screenshots go to the game data folder under visual-check.
 Release automation builds and tests on main, then publishes a stable release if the project version is new. Never overwrite an existing version; bump the version in project.godot, export_presets.cfg and updater.gd.
 
 ## Limitations
-Headless scene and simulation tests cover game mechanics and updater metadata. The release workflow also exercises the installer with real Windows processes and temporary binaries. Interactive gameplay and the complete downloader-to-installer flow still need testing on a physical Windows system. Game balance and map readability are subject to playtest feedback.
+Headless scene and simulation tests cover game mechanics and updater metadata. The release workflow also exercises the installer with real Windows processes and temporary binaries. A local 1080p software OpenGL render was visually checked. Interactive gameplay, hardware frame pacing, and the complete downloader-to-installer flow still need testing on a physical Windows system. Game balance and map readability are subject to playtest feedback.
 
 See [the living development roadmap](../ROADMAP.md) and [contributor handoff](../AGENTS.md) before continuing work.

@@ -5,43 +5,95 @@ var sim
 var selected=-1
 var tool="expand"
 var zoom=1.0
+var zoom_target=1.0
 var pan=Vector2.ZERO
+var pan_target=Vector2.ZERO
 var dragging=false
 var press=Vector2.ZERO
 var moved=false
 var hovered=-1
 var font=ThemeDB.fallback_font
 var land_texture:ImageTexture
+var previous_texture:ImageTexture
+var land_image:Image
+var terrain:TextureRect
+var terrain_material:ShaderMaterial
 var texture_revision=-1
-var frontier_lines:Array=[]
+var loaded_epoch=-1
+var transition=1.0
+var palette:Array=[]
+var front_positions:Dictionary={}
+var drawn_label_rects:Array[Rect2]=[]
 var drop_position=Vector2.INF
 var drop_type=""
 var drop_valid=false
 var day_fraction=0.0
 var building_drag_active=false
-const EDGE_CASES = [
- [],[3,0],[0,1],[3,1],[1,2],[3,0,1,2],[0,2],[3,2],
- [2,3],[0,2],[0,1,2,3],[1,2],[1,3],[0,1],[3,0],[]
-]
 func _ready():
  mouse_filter=Control.MOUSE_FILTER_STOP
  mouse_exited.connect(func():hovered=-1;queue_redraw())
  clip_contents=true
- texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
- resized.connect(queue_redraw)
-func view_scale()->float:
- return maxf(0.1,minf(size.x/1080.0,size.y/670.0)*0.98)*zoom
-func origin()->Vector2:
- return size/2-Vector2(1080,670)*view_scale()/2+pan
+ var backdrop=ColorRect.new();backdrop.color=Color("0c202b");backdrop.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ backdrop.show_behind_parent=true;add_child(backdrop);backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ terrain=TextureRect.new();terrain.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ terrain.show_behind_parent=true;terrain.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+ terrain.stretch_mode=TextureRect.STRETCH_SCALE;terrain.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+ terrain_material=ShaderMaterial.new();terrain_material.shader=preload("res://terrain.gdshader")
+ terrain.material=terrain_material;add_child(terrain)
+ resized.connect(func():update_camera();queue_redraw())
+func world_size()->Vector2:
+ return Vector2(sim.world.WIDTH,sim.world.HEIGHT) if sim!=null else Vector2(1080,670)
+func fit_scale()->float:
+ var world=world_size()
+ return maxf(0.1,minf(size.x/world.x,size.y/world.y)*0.99)
+func view_scale()->float:return fit_scale()*zoom
+func origin()->Vector2:return size/2-world_size()*view_scale()/2+pan
 func to_world(p:Vector2)->Vector2:return (p-origin())/view_scale()
 func to_screen(p:Vector2)->Vector2:return origin()+p*view_scale()
+func clamp_pan(value:Vector2,z:float)->Vector2:
+ var span=world_size()*fit_scale()*z
+ var limit=Vector2(maxf(0,(span.x-size.x)/2+size.x*0.18),maxf(0,(span.y-size.y)/2+size.y*0.18))
+ return value.clamp(-limit,limit)
 func fit():
- zoom=1;pan=Vector2.ZERO;queue_redraw()
+ zoom_target=1.0;pan_target=Vector2.ZERO
+func focus_on(point:Vector2):
+ # Fill more of the map panel while retaining the original geographical aspect.
+ zoom_target=clampf(size.x/(world_size().x*fit_scale())*1.23,1.55,2.6)
+ var span=world_size()*fit_scale()*zoom_target
+ var limit=Vector2(maxf(0,(span.x-size.x)/2),maxf(0,(span.y-size.y)/2))
+ pan_target=((world_size()/2-point)*fit_scale()*zoom_target).clamp(-limit,limit)
 func zoom_by(amount:float,anchor:Vector2):
- var point=to_world(anchor)
- zoom=clampf(zoom*amount,0.9,4.5)
- pan+=anchor-to_screen(point)
- queue_redraw()
+ var old=zoom_target
+ zoom_target=clampf(old*amount,0.9,8.0)
+ pan_target=clamp_pan(anchor-size/2-(anchor-size/2-pan_target)*(zoom_target/old),zoom_target)
+func update_camera():
+ if terrain==null:return
+ terrain.position=origin();terrain.size=world_size()*view_scale()
+ terrain_material.set_shader_parameter("display_size",terrain.size)
+func _process(delta:float):
+ if sim==null or sim.cells.is_empty():return
+ var redraw=false
+ if loaded_epoch!=sim.terrain_epoch or texture_revision!=sim.territory_revision:
+  update_terrain();redraw=true
+ if transition<1.0:
+  transition=minf(1.0,transition+delta/0.075)
+  terrain_material.set_shader_parameter("transition",transition)
+ var blend=1.0-exp(-delta*22.0)
+ if absf(zoom-zoom_target)>0.001 or pan.distance_to(pan_target)>0.15:
+  zoom=lerpf(zoom,zoom_target,blend);pan=pan.lerp(pan_target,blend)
+  update_camera();redraw=true
+  if not dragging and Rect2(Vector2.ZERO,size).has_point(get_local_mouse_position()):hovered=sim.world.hit(to_world(get_local_mouse_position()))
+ var alive={}
+ for f in sim.fronts:
+  var fid=int(f.id);alive[fid]=true
+  var point:Vector2=sim.world.sectors[int(f.last) if int(f.last)>=0 else int(f.anchor)].center
+  if not front_positions.has(fid):front_positions[fid]=point
+  var prior:Vector2=front_positions[fid]
+  if prior.distance_to(point)>0.12:
+   front_positions[fid]=prior.lerp(point,1.0-exp(-delta*16.0));redraw=true
+ for fid in front_positions.keys():
+  if not alive.has(fid):front_positions.erase(fid);redraw=true
+ if redraw:queue_redraw()
 func _gui_input(event):
  if event is InputEventMouseButton:
   if event.button_index==MOUSE_BUTTON_WHEEL_UP and event.pressed:zoom_by(1.13,event.position);accept_event()
@@ -54,7 +106,7 @@ func _gui_input(event):
    accept_event()
  elif event is InputEventMouseMotion and sim!=null:
   if dragging:
-   pan+=event.relative;queue_redraw()
+   pan_target=clamp_pan(pan_target+event.relative,zoom_target)
   else:
    hovered=sim.world.hit(to_world(event.position));queue_redraw()
 func _can_drop_data(at_position:Vector2,data:Variant)->bool:
@@ -79,136 +131,158 @@ func polygon(poly:PackedVector2Array)->PackedVector2Array:
  for p in poly:out.append(to_screen(p))
  return out
 func dot(p:Vector2,r:float,c:Color):draw_circle(to_screen(p),r,c)
-func label_at(txt:String,p:Vector2,col:Color=Color("d3e6e6"),fsize:int=12):
+func count_text(value:int)->String:
+ var raw=str(value);var out=""
+ for i in range(raw.length()):
+  if i>0 and (raw.length()-i)%3==0:out+=","
+  out+=raw[i]
+ return out
+func label_at(txt:String,p:Vector2,col:Color=Color("e6f3ef"),fsize:int=14,avoid_overlap:bool=false):
+ var screen=to_screen(p)
  var width=font.get_string_size(txt,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize).x
- draw_string(font,to_screen(p)-Vector2(width/2,-fsize/3),txt,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize,col)
-func rebuild_map():
+ var area=Rect2(screen-Vector2(width/2,fsize*0.65),Vector2(width,fsize+5))
+ if not Rect2(Vector2.ZERO,size).intersects(area):return
+ if avoid_overlap:
+  if not Rect2(Vector2.ZERO,size).encloses(area.grow(3)):return
+  for occupied in drawn_label_rects:
+   if occupied.intersects(area.grow(5)):return
+  drawn_label_rects.append(area)
+ var baseline=screen-Vector2(width/2,-fsize/3)
+ draw_string_outline(font,baseline,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize,4,Color("13272d"))
+ draw_string(font,baseline,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize,col)
+func cell_tone(id:int)->Color:
+ var cell=sim.cells[id];var n=int(cell.owner)
+ var tone:Color=palette[n+1]
+ if n>=0 and int(cell.settle_until)>sim.day:tone=tone.lerp(Color("d3b77d"),0.24)
+ return tone
+func update_terrain():
  var w=sim.world
- var img=Image.create_empty(w.COLS,w.ROWS,false,Image.FORMAT_RGBA8)
- var palette=[Color("465950")]
- for f in sim.factions:palette.append(Color(f.color).darkened(0.24))
- for y in range(w.ROWS):
-  for x in range(w.COLS):
-   var n=int(sim.cells[y*w.COLS+x].owner)
-   var tone=palette[n+1]
-   if n>=0 and int(sim.cells[y*w.COLS+x].settle_until)>sim.day:tone=tone.lerp(Color("d3b77d"),0.32)
-   if n<0:
-    var shade=sin(x*0.23+y*0.18)*0.025+cos(x*0.11-y*0.29)*0.025
-    tone=tone.lightened(shade) if shade>0 else tone.darkened(-shade)
-   img.set_pixel(x,y,tone)
- # Smooth the ownership colors into continuous terrain, not visible cell shapes.
- img.resize(w.COLS*5,w.ROWS*5,Image.INTERPOLATE_CUBIC)
- if land_texture==null:land_texture=ImageTexture.create_from_image(img)
- else:land_texture.update(img)
- # Marching-squares contour: only draw national frontiers, never interior cells.
- frontier_lines=[]
- for n in range(6):
-  var arr=PackedVector2Array()
-  var dx=w.WIDTH/w.COLS
-  var dy=w.HEIGHT/w.ROWS
-  for y in range(w.ROWS-1):
-   for x in range(w.COLS-1):
-    var i=y*w.COLS+x
-    var code=0
-    if sim.cells[i].owner==n:code|=1
-    if sim.cells[i+1].owner==n:code|=2
-    if sim.cells[i+1+w.COLS].owner==n:code|=4
-    if sim.cells[i+w.COLS].owner==n:code|=8
-    if code==0 or code==15:continue
-    var points=[Vector2((x+1)*dx,(y+0.5)*dy),Vector2((x+1.5)*dx,(y+1)*dy),Vector2((x+1)*dx,(y+1.5)*dy),Vector2((x+0.5)*dx,(y+1)*dy)]
-    for e in EDGE_CASES[code]:arr.append(points[e])
-  frontier_lines.append(arr)
- texture_revision=sim.territory_revision
+ var full=loaded_epoch!=sim.terrain_epoch or land_image==null
+ if full:
+  palette=[Color("354d46")]
+  for f in sim.factions:palette.append(Color(f.color).darkened(0.28))
+  land_image=Image.create_empty(w.COLS,w.ROWS,false,Image.FORMAT_RGBA8)
+  for id in range(sim.cells.size()):land_image.set_pixel(id%w.COLS,id/w.COLS,cell_tone(id))
+  land_texture=ImageTexture.create_from_image(land_image)
+  previous_texture=ImageTexture.create_from_image(land_image)
+  terrain.texture=land_texture;terrain_material.set_shader_parameter("previous_map",previous_texture)
+  terrain_material.set_shader_parameter("grid_size",Vector2(w.COLS,w.ROWS))
+  transition=1.0;front_positions.clear();update_camera()
+ else:
+  # No resizing, polygon extraction or full map scan on a growth pulse.
+  previous_texture.update(land_image)
+  for id in sim.terrain_dirty:land_image.set_pixel(int(id)%w.COLS,int(id)/w.COLS,cell_tone(id))
+  land_texture.update(land_image);transition=0.0
+ terrain_material.set_shader_parameter("transition",transition)
+ loaded_epoch=sim.terrain_epoch;texture_revision=sim.territory_revision;sim.terrain_dirty.clear()
 func building_marker(kind:String,point:Vector2,n:int,under_construction:bool=false,progress:float=0.0):
  var screen=to_screen(point)
- var radius=9.0
+ var radius=11.0
+ drawn_label_rects.append(Rect2(screen-Vector2(16,16),Vector2(32,32)))
  var fill=Color("182d35") if not under_construction else Color("705332")
  var edge=Color(sim.factions[n].color) if n>=0 else Color("e4c78e")
  draw_rect(Rect2(screen-Vector2(radius,radius),Vector2(radius*2,radius*2)),fill)
  draw_rect(Rect2(screen-Vector2(radius,radius),Vector2(radius*2,radius*2)),edge,false,1.6)
- label_at(sim.BUILDINGS[kind].icon,point,Color("f3ebd4"),11)
+ label_at(sim.BUILDINGS[kind].icon,point,Color("f3ebd4"),14)
  if under_construction:
-  draw_arc(screen,13,0,TAU,32,Color("574c39"),2,true)
-  draw_arc(screen,13,-PI/2,-PI/2+TAU*maxf(0.02,progress),32,Color("ffe0a0"),2,true)
+  draw_arc(screen,15,0,TAU,32,Color("574c39"),2,true)
+  draw_arc(screen,15,-PI/2,-PI/2+TAU*maxf(0.02,progress),32,Color("ffe0a0"),2,true)
 func map_hint(lines:Array,point:Vector2,valid:bool=true):
  var width=0.0
- for line in lines:width=maxf(width,font.get_string_size(str(line),HORIZONTAL_ALIGNMENT_LEFT,-1,12).x)
+ for line in lines:width=maxf(width,font.get_string_size(str(line),HORIZONTAL_ALIGNMENT_LEFT,-1,14).x)
  width+=18
- var height=lines.size()*18+8
+ var height=lines.size()*21+10
  var p=point+Vector2(14,-height-8)
  p.x=clampf(p.x,3,maxf(3,size.x-width-3));p.y=clampf(p.y,3,maxf(3,size.y-height-3))
  var col=Color("a8e0ce") if valid else Color("fac1b3")
  draw_rect(Rect2(p,Vector2(width,height)),Color("13272d"))
  draw_rect(Rect2(p,Vector2(width,height)),Color("597d79") if valid else Color("b27470"),false,1)
  for i in range(lines.size()):
-  draw_string(font,p+Vector2(9,17+i*18),str(lines[i]),HORIZONTAL_ALIGNMENT_LEFT,-1,12,col)
+  draw_string(font,p+Vector2(9,19+i*21),str(lines[i]),HORIZONTAL_ALIGNMENT_LEFT,-1,14,col)
 func _draw():
- draw_rect(Rect2(Vector2.ZERO,size),Color("0c202b"))
- if sim==null:return
+ if sim==null or sim.cells.is_empty():return
  var w=sim.world;var sc=view_scale()
- var bounds=Rect2(to_screen(Vector2.ZERO),Vector2(1080,670)*sc)
- if texture_revision!=sim.territory_revision or land_texture==null:rebuild_map()
- draw_texture_rect(land_texture,bounds,false)
- for n in range(frontier_lines.size()):
-  var arr=frontier_lines[n]
-  if arr.size()>=2:draw_multiline(polygon(arr),Color(sim.factions[n].color).lightened(0.21),1.35,true)
+ var bounds=Rect2(to_screen(Vector2.ZERO),world_size()*sc)
+ drawn_label_rects.clear()
  # Geographic outlines remain readable atop the continuous faction colors.
  if w.boundary.size()>2:
   var border=polygon(w.boundary);draw_polyline(border,Color("23393e"),3,true);draw_polyline(border,Color(0.86,0.9,0.84,0.65),1.4,true)
  draw_polyline(polygon(w.river),Color("183745"),maxf(5,13*sc),true)
  draw_polyline(polygon(w.river),Color("548697"),maxf(2,7.0*sc),true)
  draw_polyline(polygon(w.anacostia),Color("365e70"),maxf(3,6.0*sc),true)
- label_at("MARYLAND",w.geo(-76.84,39.019),Color("d5e1d6"),15)
- label_at("NORTHERN VIRGINIA",w.geo(-77.225,38.797),Color("d5e1d6"),15)
- label_at("WASHINGTON, D.C.",w.geo(-77.017,38.961),Color("eceddc"),13)
- label_at("Potomac River",w.geo(-77.15,38.905),Color("a5d7e5"),10)
- label_at("Anacostia River",w.geo(-76.91,38.855),Color("a5d7e5"),10)
- if zoom>1.15:
-  for town in w.PLACE_LABELS:
-   var point=w.geo(float(town[1]),float(town[2]))
-   dot(point,2.2,Color("c0c4b9"))
-   label_at(town[0],point+Vector2(0,10/view_scale()),Color("c1c8bd"),10)
  # Scale bar represents the width of the generalized geographic extent.
- var km=5.0 if zoom<2 else 2.0
+ var km=5.0 if zoom<2 else 2.0 if zoom<5 else 1.0
  var width_km=w.WIDTH/w.MAP_WIDTH_KM*km*sc
  var scale_origin=Vector2(maxf(12,size.x-width_km-18),size.y-22)
  draw_rect(Rect2(scale_origin-Vector2(8,17),Vector2(width_km+16,25)),Color("14252c"))
  draw_line(scale_origin,scale_origin+Vector2(width_km,0),Color("d9e5dd"),2)
  for r in [0.0,1.0]:draw_line(scale_origin+Vector2(width_km*r,-4),scale_origin+Vector2(width_km*r,4),Color("d9e5dd"),1.5)
- draw_string(font,scale_origin+Vector2(0,-5),"%d km" % int(km),HORIZONTAL_ALIGNMENT_LEFT,-1,10,Color("d9e5dd"))
- # Structures are rendered at the precise fictional drop location.
+ draw_string(font,scale_origin+Vector2(0,-5),"%d km" % int(km),HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("e8f4eb"))
+ # Facility list and cached centroids avoid looping over every owned point each frame.
+ var visible_area=Rect2(Vector2.ZERO,size).grow(24)
+ for id in sim.facility_points:
+  var c=sim.cells[id];var sector=w.sectors[id];var n=int(c.owner)
+  if n<0 or not visible_area.has_point(to_screen(sector.center)):continue
+  if int(sim.factions[n].hq)==id:
+   var p=to_screen(sector.center)
+   drawn_label_rects.append(Rect2(p-Vector2(16,16),Vector2(32,32)))
+   draw_circle(p,13,Color("172d35"));draw_arc(p,13,0,TAU,30,Color("f4d093"),2,true)
+   label_at("HQ",sector.center,Color("ffe3ae"),13)
+  else:
+   for i in range(c.buildings.size()):
+    var pos=c.positions[i] if i<c.positions.size() else [sector.center.x,sector.center.y]
+    building_marker(c.buildings[i],Vector2(pos[0],pos[1]),n)
+  if not c.job.is_empty():
+   var pos=c.job.position;building_marker(c.job.kind,Vector2(pos[0],pos[1]),n,true,sim.building_progress(id,day_fraction))
+  if not c.contest.is_empty():draw_circle(to_screen(sector.center),5,Color("fa6879"))
+ # Faction labels are primary; prioritize the player's label and suppress
+ # nearby lower-priority town labels rather than hiding the player's numbers.
  for n in range(6):
-  for id in sim.owned(n):
-   var c=sim.cells[id];var s=w.sectors[id]
-   if sim.factions[n].hq==id:
-    var p=to_screen(s.center)
-    draw_circle(p,11,Color("172d35"));draw_arc(p,11,0,TAU,30,Color("f4d093"),2,true)
-    label_at("HQ",s.center,Color("f4d093"),10)
-   else:
-    for i in range(c.buildings.size()):
-     var pos=c.positions[i] if i<c.positions.size() else [s.center.x,s.center.y]
-     building_marker(c.buildings[i],Vector2(pos[0],pos[1]),n)
-   if not c.job.is_empty():
-    var pos=c.job.position;building_marker(c.job.kind,Vector2(pos[0],pos[1]),n,true,sim.building_progress(id,day_fraction))
-   if not c.contest.is_empty():draw_circle(to_screen(s.center),5,Color("fa6879"))
-  var land=sim.owned(n)
-  if land.size()>60 and zoom<3.2:
-   var center=Vector2.ZERO
-   for id in land:center+=w.sectors[id].center
-   center/=land.size()
-   label_at(sim.factions[n].name.to_upper().left(22),center+Vector2(0,-20),Color("f9efdb"),13)
-   label_at(str(sim.available_troops(n))+" soldiers",center+Vector2(0,-20+15/view_scale()),Color("c4d8d5"),10)
+  if sim.owned(n).size()<35:continue
+  var center=sim.territory_center(n)
+  # Try nearby positions for the two-line label as a single group.
+  var title=sim.factions[n].name.to_upper().left(24)
+  var total=count_text(sim.total_soldiers(n))+" soldiers"
+  var width=maxf(font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x,font.get_string_size(total,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x)
+  var placed=false
+  for offset in [Vector2(0,-60),Vector2(0,45),Vector2(0,-92),Vector2(0,75),Vector2(-100,-62),Vector2(100,-62),Vector2(-100,45),Vector2(100,45),Vector2.ZERO]:
+   var screen=to_screen(center)+offset
+   var area=Rect2(screen-Vector2(width/2+5,15),Vector2(width+10,56))
+   if not Rect2(Vector2.ZERO,size).encloses(area):continue
+   if drawn_label_rects.any(func(rect):return rect.intersects(area.grow(4))):continue
+   drawn_label_rects.append(area)
+   label_at(title,to_world(screen),Color("fff3dc"),17)
+   label_at(total,to_world(screen+Vector2(0,27)),Color("e0f6ed"),14)
+   placed=true;break
+  if not placed and n==0 and Rect2(Vector2.ZERO,size).has_point(to_screen(center)):
+   # The player must retain a readable label even in dense, busy territory.
+   var screen=(to_screen(center)+Vector2(0,-68)).clamp(Vector2(width/2+7,20),Vector2(maxf(width/2+7,size.x-width/2-7),maxf(20,size.y-50)))
+   var area=Rect2(screen-Vector2(width/2+5,15),Vector2(width+10,52))
+   draw_rect(area,Color("13272dcc"));drawn_label_rects.append(area)
+   label_at(title,to_world(screen),Color("fff3dc"),17)
+   label_at(total,to_world(screen+Vector2(0,27)),Color("e0f6ed"),14)
+ if zoom<2.5:
+  label_at("MARYLAND",w.geo(-76.84,39.019),Color("e5efe5"),17,true)
+  label_at("NORTHERN VIRGINIA",w.geo(-77.225,38.797),Color("e5efe5"),17,true)
+  label_at("WASHINGTON, D.C.",w.geo(-77.017,38.961),Color("fff1db"),16,true)
+ if zoom>1.05:
+  label_at("Potomac River",w.geo(-77.15,38.905),Color("c5f1fa"),14,true)
+  label_at("Anacostia River",w.geo(-76.91,38.855),Color("c5f1fa"),14,true)
+ if zoom>1.35:
+  for town in w.PLACE_LABELS:
+   var point=w.geo(float(town[1]),float(town[2]))
+   if not Rect2(Vector2.ZERO,size).grow(20).has_point(to_screen(point)):continue
+   dot(point,2.2,Color("e2e1d0"))
+   label_at(town[0],point+Vector2(0,12/sc),Color("ebede0"),13,true)
  for f in sim.fronts:
   var n=int(f.owner);var enemy=int(f.enemy)
   var col=Color("d6eeaf") if n==0 and enemy<0 else Color("ef9b89") if n==0 else Color(sim.factions[n].color)
   var source_id=int(f.last) if int(f.last)>=0 else int(f.anchor)
-  var source=to_screen(w.sectors[source_id].center)
-  var origin_pos=to_screen(w.sectors[int(f.anchor)].center)
-  var radius=(6.0+sqrt(float(maxi(0,int(f.progress))))*1.75)*w.WIDTH/w.COLS*sc
+  var source=to_screen(front_positions.get(int(f.id),w.sectors[source_id].center))
   if n==0:
-   draw_arc(origin_pos,radius,0,TAU,48,Color(col,0.30),1.3,true)
+   draw_arc(source,11,0,TAU,32,Color(col,0.25),1.5,true)
    draw_circle(source,7,Color("132b32"));draw_arc(source,7,0,TAU,24,col,1.6,true)
-   label_at(str(int(f.troops)),w.sectors[source_id].center+Vector2(0,-14/view_scale()),col,11)
+   label_at(str(int(f.troops)),to_world(source)+Vector2(0,-18/sc),col,14)
   else:draw_circle(source,3,Color(col,.75))
  if selected>=0 and selected<w.sectors.size() and tool=="inspect":
   draw_arc(to_screen(w.sectors[selected].center),10,0,TAU,24,Color("fff0bf"),1.5,true)

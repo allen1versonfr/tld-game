@@ -1,3 +1,12 @@
+## v0.4.4 — Smooth movement, larger map scale and soldier capacity
+
+- 144×90 invisible territorial resolution (12,960 points, 2.25× v0.4.3), same Washington metro geographic boundaries, more closer-zoom place labels.
+- 75 ms territorial pulses, incremental frontier/terrain/facility caches, GPU ownership transitions and crisp antialiased borders. Smooth camera pan/zoom, 8× maximum zoom and automatic HQ focus.
+- Prominent total SOLDIERS current / max counter and capacity bar, separate available and deployed amounts, incremental recruitment and live capacity growth from settled territory and facilities.
+- Larger outlined labels, prioritization and collision-aware placement, compact dispatch with full event log, brighter text and more map height.
+- Rebalanced per-point costs and HQ seed size for finer resolution; migrate 64×40 and 96×60 saves to the new grid while retaining prior save files.
+- Added coverage for soldier capacity, recruitment, cache invariants, camera interpolation, terrain transitions, old grid saves, and optional graphical checks.
+
 ## v0.4.3 — Construction clarity and terminology
 
 - Dollars ($) and soldiers replace funds and reserve terminology in the interface, with existing save keys preserved.

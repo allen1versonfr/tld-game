@@ -10,7 +10,7 @@ func _initialize():
 func run():
  var sim=Sim.new()
  sim.reset("Test nation","63c9b1",1,false,12)
- check(sim.cells.size()==5760,"5760 invisible ownership points")
+ check(sim.cells.size()==12960,"12960 invisible ownership points at the same map extent")
  check(sim.world.boundary.size()>20,"official DC polygon loaded")
  check(sim.world.sectors.filter(func(s):return s.region=="District of Columbia").size()>0,"DC sectors")
  check(sim.world.sectors.filter(func(s):return s.region=="Northern Virginia").size()>0,"Virginia sectors")
@@ -77,7 +77,7 @@ func run():
  var money=int(ftest.factions[0].funds)
  var reserve=ftest.available_troops(0)
  check(ftest.start_front(0,10,35),"commit troops to neutral destination")
- check(ftest.start_front(0,15*64+2,35),"simultaneous second front")
+ check(ftest.start_front(0,15*ftest.world.COLS+2,35),"simultaneous second front")
  check(ftest.player_fronts().size()==2,"two active fronts")
  check(ftest.available_troops(0)+ftest.committed(0)==reserve,"troops conserved at commitment")
  var saved_front=Sim.new()
@@ -97,6 +97,7 @@ func run():
  for i in range(4):ftest.expansion_step(3)
  check(ftest.cells[rival_point].owner==0,"continuous attack captures ground")
  check(ftest.cells[rival_point].settle_until>ftest.day,"captured ground stabilizes")
+ check(ftest.settled_area(0)==ftest.owned(0).size()-1,"captured land does not raise soldier capacity until settled")
  check(not ftest.can_build(0,rival_point,"industry"),"unsettled ground prevents immediate construction")
  check(ftest.relations[0][1].status=="war","direct attack begins conflict")
  ftest.set_rel(0,2,"neutral",80);ftest.factions[2].influence=100
@@ -115,7 +116,45 @@ func run():
  for i in range(6):legacy.factions[i].hq=0 if i==0 else -1
  var scaled=Sim.new()
  check(scaled.restore(legacy),"migrate original 64x40 map save")
- check(scaled.cells.size()==5760 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
+ check(scaled.cells.size()==12960 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
+ # Migrate the immediately previous 96×60 saves without warping facility positions.
+ var prev=JSON.parse_string(JSON.stringify(ftest.snapshot()))
+ prev.grid_cols=96;prev.grid_rows=60;prev.cells=[];prev.fronts=[]
+ var old_hq=10*96+10
+ var old_pos=Vector2((10.5)/96*144.0*7.5,(10.5)/60*670.0)
+ for id in range(96*60):
+  var owner=0 if id in [old_hq,old_hq+1,old_hq+96,old_hq+97] else -1
+  prev.cells.append({"owner":owner,"buildings":["industry"] if id==old_hq else [],"positions":[[old_pos.x,old_pos.y]] if id==old_hq else [],"job":{},"contest":{},"settle_until":0})
+ for n in range(6):prev.factions[n].hq=old_hq if n==0 else -1
+ var prevm=Sim.new()
+ check(prevm.restore(prev),"migrate v0.4.2/v0.4.3 map")
+ var moved_hq=int(prevm.factions[0].hq)
+ check(prevm.cells[moved_hq].owner==0 and prevm.building_count(0,"industry")==1,"migrated HQ and facility")
+ var migrated_pos=prevm.cells[prevm.world.hit(old_pos)].positions
+ check(not migrated_pos.is_empty() and is_equal_approx(float(migrated_pos[0][1]),old_pos.y),"96x60 save preserves exact drop location")
+ # Recruitment accumulates during a day rather than jumping and respects total cap.
+ var recruits=Sim.new();recruits.reset("Recruitment","63c9b1",1,true,39);recruits.establish(0,0)
+ var cap_before=recruits.troop_capacity(0)
+ var soldiers_before=recruits.total_soldiers(0)
+ check(recruits.start_front(0,10,35),"recruitment test front")
+ check(recruits.total_soldiers(0)==soldiers_before,"commitment does not reduce total soldiers")
+ recruits.expansion_step(3)
+ check(recruits.troop_capacity(0)>cap_before,"settled expansion raises capacity live")
+ var count_before=recruits.total_soldiers(0);recruits.recruit_step(0.25)
+ check(recruits.total_soldiers(0)>count_before,"fractional day recruitment")
+ recruits.factions[0].troops=recruits.troop_capacity(0)-recruits.committed(0)-1
+ recruits.recruit_step(1.0)
+ check(recruits.total_soldiers(0)==recruits.troop_capacity(0),"recruitment stops at total soldier cap")
+ recruits.cancel_expansion()
+ check(recruits.total_soldiers(0)==recruits.troop_capacity(0),"recall preserves total at capacity")
+ for n in range(6):
+  var expected={}
+  check(recruits.settled_area(n)==recruits.owned(n).filter(func(id):return int(recruits.cells[id].settle_until)<=recruits.day).size(),"cached settled territory matches reference scan")
+  for id in recruits.owned(n):
+   for nb in recruits.world.sectors[id].neighbors:
+    if recruits.cells[nb].owner!=n:expected[nb]=true
+  var actual=recruits.border(n)
+  check(actual.size()==expected.size() and actual.all(func(id):return expected.has(id)),"incremental frontier matches reference scan")
  var broad=Sim.new();broad.reset("Wave test","63c9b1",1,true,41);broad.establish(0,0)
  var broad_before=broad.owned(0).size()
  check(broad.start_front(0,1*broad.world.COLS+10,75),"start spreading wave")
@@ -166,9 +205,9 @@ func run():
  var pre_challenge_funds=int(economy.factions[0].funds);var pre_challenge_stability=float(economy.factions[0].stability)
  check(economy.strategic_challenge(1,0),"shield crisis exercise")
  check(pre_challenge_funds-int(economy.factions[0].funds)==42 and is_equal_approx(pre_challenge_stability-float(economy.factions[0].stability),3),"shield mitigates dollars and stability damage")
- check(economy.neutral_soldier_cost(0)==6,"default neutral soldier cost")
+ check(economy.neutral_soldier_cost(0)==3,"default neutral soldier cost")
  economy.research(0,"admin");economy.research(0,"admin")
- check(economy.neutral_soldier_cost(0)==5,"civic administration reduces soldier cost")
+ check(economy.neutral_soldier_cost(0)==2,"civic administration reduces soldier cost")
  var storytest=Sim.new();storytest.reset("Story","63c9b1",1,false,12);storytest.establish(0,0);storytest.day=17;storytest.tick()
  check(storytest.pending_story==0,"story queued at day 18")
  storytest.tick();check(storytest.day==19,"story does not pause gameplay")
@@ -180,6 +219,7 @@ func run():
  main.close_overlay()
  main.on_sector(0)
  check(main.sim.founded,"UI founding action")
+ main.set_speed(0) # Stabilize control assertions while testing the live HUD.
  main.set_tool("expand");main.on_sector(3*main.sim.world.COLS+5)
  check(main.sim.expansion_target>=0,"UI destination set")
  for i in range(25):
@@ -194,10 +234,26 @@ func run():
  check(not main.map_view._can_drop_data(screen,{"type":"building","kind":"industry"}),"reject occupied construction")
  main.refresh()
  await process_frame
- for t in ["sector","buildings","research","diplomacy","doctrine","campaign","archive"]:
+ for t in ["sector","buildings","research","diplomacy","doctrine","campaign","archive","log"]:
   main.set_tab(t)
   await process_frame
  check(main.funds_label.text.begins_with("DOLLARS  $") and main.troop_label.text.begins_with("SOLDIERS"),"new resource labels")
+ check(main.troop_label.text.contains(main.format_number(main.sim.total_soldiers(0))+" / "+main.format_number(main.sim.troop_capacity(0))),"prominent total soldiers / max")
+ check(main.troop_detail.text.contains("Available") and main.troop_detail.text.contains("Deployed") and main.troop_label.get_theme_font_size("font_size")>=20,"readable soldier breakdown")
+ check(main.troop_bar.max_value==main.sim.troop_capacity(0),"live capacity bar")
+ var map_view=main.map_view
+ map_view.update_terrain()
+ var initial_epoch=map_view.loaded_epoch
+ var changed=int(main.sim.border(0,-1)[0]);main.sim.change_owner(changed,0)
+ map_view.update_terrain()
+ check(map_view.loaded_epoch==initial_epoch and map_view.transition==0.0 and main.sim.terrain_dirty.is_empty(),"incremental GPU texture transition")
+ var anchor=map_view.size/2
+ var old_zoom=map_view.zoom
+ map_view.zoom_by(2.0,anchor);map_view._process(0.016)
+ check(map_view.zoom>old_zoom and map_view.zoom<map_view.zoom_target,"camera zoom eases instead of snapping")
+ map_view.zoom_by(100.0,anchor)
+ check(map_view.zoom_target==8.0,"deeper map zoom")
+ map_view.fit()
  for kind in main.sim.BUILDINGS:
   check(main.build_cards[kind].text.contains("$") and main.build_cards[kind].text.contains(main.sim.BUILDINGS[kind].short),"building card shows cost and effect "+kind)
  main.show_building_guide()
@@ -209,10 +265,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.4.4"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.4.3") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.4.5"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.4.4") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.4.4"
+ var tag="v0.4.5"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -230,17 +286,17 @@ func run():
  archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
  var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
  var sha=FileAccess.get_sha256(fixture)
- var manifest={"schema":1,"tag":"v0.4.4","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ var manifest={"schema":1,"tag":"v0.4.5","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
  check(u.parse_manifest(manifest),"valid compressed manifest")
  check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
- check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.4.4/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.4.5/"+u.PACKAGE,"package uses fixed trusted URL")
  check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
  check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
  check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
  check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
  manifest.package.name="../evil.zip"
  check(not u.parse_manifest(manifest),"reject unexpected package path")
- manifest.package.name=u.PACKAGE;manifest.tag="v0.4.3"
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.4.4"
  check(not u.parse_manifest(manifest),"reject current version manifest")
  var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
  check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")
