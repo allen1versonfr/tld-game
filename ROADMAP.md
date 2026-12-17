@@ -2,7 +2,8 @@
 
 **Maintainer:** Ali  
 **Updated:** 2026-12-17  
-**Current stable release and source milestone:** [v0.5.0 — Regional expansion & government](https://github.com/allen1versonfr/tld-game/releases/tag/v0.5.0). Native smoke suite, 1080p and 1440×900 graphical checks, Windows installer cleanup/rollback test, Windows export, release publication, and public update ZIP integrity checks passed. Physical Windows hardware playtest pending.
+**Source milestone:** v0.6.0 — Simpler game, story decisions and alliances (in source on a pull request; not yet released). Native smoke suite and 1440×900/1920×1080 graphical checks passed; Windows playtest pending.
+**Current stable release:** [v0.5.0 — Regional expansion & government](https://github.com/allen1versonfr/tld-game/releases/tag/v0.5.0). Native smoke suite, 1080p and 1440×900 graphical checks, Windows installer cleanup/rollback test, Windows export, release publication, and public update ZIP integrity checks passed. Physical Windows hardware playtest pending.
 **Platform:** Native Godot 4.8, Windows x64, single-player against AI. No HTML game.
 
 This is the authoritative backlog for the game. Update its status and the changelog with each meaningful revision. Keep releases small and playable so Ali can steer the next iteration by actually playing. Do not promise a feature or mark it shipped unless tested and present in the release.
@@ -25,6 +26,7 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 - Ali wants a working in-game GitHub updater, not repeated manual patches. The source and releases may be public. Future update installations should not keep a previous local game EXE once the new version is successfully installed, verified and launched. Temporary rollback copies are acceptable during installation; preserve saves and GitHub release history.
 - The user provided a ~3-minute gameplay recording: early territorial growth, commitment-driven operations, passive recruitment, construction, diplomacy and active AI were the main lessons. Do not publish or store that user recording in the repo.
 
+- **2026-12-17, after v0.5.0:** Ali said there is too much going on compared with the simple, easy-to-understand game that inspired it. Requests: (1) bigger map scale again but the same real-world area; (2) research must not be an ignored tab: make it yes/no prompts that pop up on screen, tied into the story, each costing what it costs; (3) same idea for alliances, and Ali wants to forge his own alliances; (4) real negotiations in the future; (5) closer to the reference game's simplicity. v0.6.0 is the response. Note: the reference recording is not stored in the repo (by design), so a session can't review it; ask Ali to describe the specific moments he wants matched. Match the *simplicity and feel*, not the other game's exact UI, names or art.
 - After v0.4.4 Ali requested more distinct colors, believable faction names (a mix of regional governments and invented countries), a wider AND finer map, sound effects, meaningful HQ and improvements throughout the opening loop. v0.5.0 is the response; expect further iteration from actual gameplay.
 
 ## Milestones and acceptance checks
@@ -40,9 +42,10 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 | 0.4.3 buildings & clarity | Released | All six building cards state price/time/effect; building guide, valid/invalid placement reason, visible completion, soldiers/dollars naming, garrison adjacency benefit, explicit research and operation rejection feedback. Godot smoke suite and Windows release workflow passed. |
 | 0.4.4 motion & scale | Released | 144×90 (12,960 points), unchanged geographic extent; 75 ms spreading updates, GPU interpolated ownership textures, incremental frontier/settlement caches, smooth zoom/pan, 8× max zoom and closer HQ focus; larger outlined map labels, prominent total soldiers / capacity bar, available vs deployed breakdown, fractional-day recruitment, and save migration from 96×60 and 64×40. Windows CI and local graphical checks passed; actual Windows playtest remains pending. |
 | 0.5.0 regional expansion & government | Released | Wider metro extent and 44,352 points, eight fictional powers with stronger color contrast, upgradeable HQ economy/recruitment, faster opening, continuously credited money, original SFX and updater backup cleanup. |
-| 0.5.x early-game tuning | Next — highest product priority | Ali plays first five minutes in Standard difficulty. Assess starting money, recruit rate, amount/duration of growth, building payback, AI pressure, clarity and sound. Keep default growth broad. |
-| 0.6 economy & development | Planned | Improve meaningful choices: facility upgrades/limits if warranted, differentiated economic and research development, construction overview/queue, net income and recruitment breakdown. Avoid extra resource types unless playtesting demonstrates need. |
-| 0.7 AI & diplomacy | Planned | More differentiated fictional factions, understandable proposals and responses, strategic priorities, alliances and ceasefires, difficulty tuning, anti-stalemate and negotiated outcomes. AI obeys the same game rules; no hidden instantaneous claims. |
+| 0.6 simplify, decisions & alliances | In source (PR) — awaiting Ali's playtest | Two resources only (dollars, soldiers); three buildings; research replaced by 11 pop-up yes/no story decisions with dollar prices; player-founded named alliances with accept/refuse reasons; payments to sweeten offers; negotiated ceasefires; AI alliances that join allies' wars; 78,848-point map over the same area; alliance victory. |
+| 0.6.x tuning | Next — highest product priority | Ali plays the first ten minutes on Standard. Check: is it simple enough now? Are decisions well timed and priced? Do AI alliances gang up too early (headless runs show 2+ AI alliances and several wars by day 10, and a passive player can be wiped out)? Is the finer map fast and readable on his PC? Opening truce length and AI aggression are the first tuning knobs. |
+| 0.7 real negotiations | Planned | A negotiation screen: offer and counter-offer terms (dollars, territory, ceasefire length, joining a war, leaving an alliance), AI counter-proposals with stated reasons, AI-to-player demands. Builds on 0.6's `alliance_terms`/`peace_terms` scoring. Plus differentiated factions, difficulty tuning and anti-stalemate. AI obeys the same rules; no hidden instantaneous claims. |
+| 0.7.x economy | Planned | Construction overview/queue, net income and recruitment breakdown, more decisions with branching story outcomes. Avoid extra resource types unless playtesting shows a need. |
 | 0.8 map & campaigns | Planned | More polished generalized geographical terrain and readability at all zooms; multiple original missions, faction personalities, meaningful optional story decisions, varied starting situations and victory outcomes. Keep D.C. region until Ali approves expansion. |
 | 0.9 strategic crisis depth | Planned | Original fictional faction-level deterrence, economic pressure, protection and de-escalation, escalating consequences and alternate endings. Keep mechanics abstract, without real weapon specification, target coordinates, sensitive sites or attack-planning detail. |
 | 1.0 vertical slice | Gate, not a date | Stable reproducible Windows executable; onboarding, satisfying first five minutes and complete solo match, coherent original lore, resilient saves/updater, performance on Ali's Windows PC, no major regressions. |
@@ -51,7 +54,8 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 ## Next-session checklist (in priority order)
 
 1. Read the current version and CHANGELOG, inspect recent commits and Issues if available, then ask Ali for the latest playtest complaints if none are provided. Never restart the prototype wholesale.
-2. Have Ali play v0.5.0 on a new campaign. Check if border/camera motion is smooth on his Windows PC, the closer camera view feels large enough, faction labels and soldiers/capacity are readable, and settlement/recruitment/balance match his desired pacing. Confirm the updater works on his actual Windows PC.
+2. If the v0.6.0 pull request is still open, ask Ali whether to merge it (merging to main publishes the release). Then have Ali play v0.6.0: is it simple enough, are the decision pop-ups understandable and fairly priced, can he found an alliance and see why nations accept or refuse, does the AI pressure feel fair?
+3. Have Ali play v0.5.0 on a new campaign if v0.6.0 is not yet released. Check if border/camera motion is smooth on his Windows PC, the closer camera view feels large enough, faction labels and soldiers/capacity are readable, and settlement/recruitment/balance match his desired pacing. Confirm the updater works on his actual Windows PC.
 3. Verify v0.5.0 updater cleanup in Windows CI and the next physical Windows update. v0.4.4 uses the legacy installer, which may leave one old EXE during this one-time transition.
 4. Tune 0.5 against an observable early-game session: can a new player found HQ, expand twice, construct meaningful buildings, and understand available/committed soldiers and money without a tutorial wall? Compare timing and AI pressure; keep the expanded metro map.
 5. Refine the Economy & HQ panel and add a compact construction list when user feedback supports it. Keep the bottom palette and map as the primary interaction.
@@ -59,6 +63,8 @@ A fast, original single-player geopolitical strategy game in a fictional alterna
 7. Update this roadmap and the changelog for every release and note any changed priorities from Ali.
 
 ## Performance baseline
+
+v0.6.0 (78,848 points), same synthetic 6-front benchmark as `docs/bench_wave.gd` in this environment: median 8.39 ms / p95 9.85 ms per pulse with 12,969 points changed, vs v0.5.0 (44,352 points) 5.74 ms / 7.56 ms with 7,627 changed. About the same cost per unit of land; most of it is `wave_candidates`. Watch 4× speed on Ali's PC.
 
 The separate v0.5.0 test with eight active powers, continuous income/recruitment, and 44,352 points measured median 2.35 ms and p95 2.59 ms for 50 CPU-side pulses (3,873 claimed points); not a controlled comparison or GPU FPS. The synthetic 50-pulse CPU benchmark measured median update time of 40.62 ms in v0.4.3 and 1.44 ms in v0.4.4, with comparable changed point counts and a higher grid resolution. It does not measure FPS on Ali’s PC. [Benchmark and reproducibility instructions](docs/PERFORMANCE.md).
 
@@ -74,6 +80,7 @@ The separate v0.5.0 test with eight active powers, continuous income/recruitment
 
 ## Open questions to validate with Ali
 
+- Which parts of the reference game should v0.6.x match more closely (specific moments/screens from the recording, described in words)?
 - Is the new broad spreading fast/continuous enough without feeling like visible tiling?
 - Are dollars and soldier recruitment rates easy to understand in the first minute?
 - Which buildings feel essential, irrelevant or too expensive?

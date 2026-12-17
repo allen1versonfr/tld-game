@@ -9,8 +9,8 @@
 ## Architecture
 
 - `godot/main.gd`: native scene UI, commands, construction, campaign panels, save/load.
-- `godot/simulation.gd`: authoritative deterministic game state; fictional factions, soldier pool and fronts, dollars, facilities, research, AI, diplomacy, crises, save schema/migrations.
-- `godot/world.gd`: 264×168 invisible ownership points, widened D.C. metro geographic extent and generalized labels/river data.
+- `godot/simulation.gd`: authoritative deterministic game state; fictional factions, soldier pool and fronts, dollars, facilities, story decisions (replace research), alliances and negotiation terms, AI, save schema/migrations.
+- `godot/world.gd`: 352×224 invisible ownership points, widened D.C. metro geographic extent and generalized labels/river data.
 - `godot/strategy_map.gd`: map camera, incremental ownership texture updates, pointer and drag/drop, progress markers. `godot/terrain.gdshader` interpolates ownership changes and draws borders on the GPU.
 - `godot/sound.gd`: procedural original sound cues and persistent effects toggle.
 - `godot/building_card.gd`: draggable facility control.
@@ -22,6 +22,7 @@
 ## Work rules
 
 - Keep frontend game native Godot 4.8 GDScript, Windows x64. The user plays on his PC. Use existing scripts and scenes.
+- Keep the game simple (Ali, v0.6 feedback: "too much going on"). Only two player-facing resources: dollars and soldiers. Upgrades arrive as yes/no story decisions with a dollar price, not a research tab. Don't reintroduce influence/research counters, extra tabs or extra building types without Ali asking.
 - Keep data-driven building descriptions aligned with real in-game effects; user-visible currency is dollars and manpower is soldiers, while internal legacy keys can remain unchanged.
 - Design original mechanics and presentation based on general genre principles. Fictional lore and factions; generalized real geography only. Do not reproduce a proprietary game's assets, text, map levels, or distinctive visual interface. Do not add real-world sensitive targets, realistic strike-planning features or attack detail.
 - Keep broad continuous local wave expansion and freely chosen HQ. No claim-per-tile confirmations. Keep the map's Washington metro extent unless Ali approves a larger map.

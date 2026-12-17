@@ -58,13 +58,13 @@ func fit():
  zoom_target=1.0;pan_target=Vector2.ZERO
 func focus_on(point:Vector2):
  # Fill more of the map panel while retaining the original geographical aspect.
- zoom_target=clampf(size.x/(world_size().x*fit_scale())*1.65,2.4,4.0)
+ zoom_target=clampf(size.x/(world_size().x*fit_scale())*2.1,3.0,5.0)
  var span=world_size()*fit_scale()*zoom_target
  var limit=Vector2(maxf(0,(span.x-size.x)/2),maxf(0,(span.y-size.y)/2))
  pan_target=((world_size()/2-point)*fit_scale()*zoom_target).clamp(-limit,limit)
 func zoom_by(amount:float,anchor:Vector2):
  var old=zoom_target
- zoom_target=clampf(old*amount,0.9,12.0)
+ zoom_target=clampf(old*amount,0.9,16.0)
  pan_target=clamp_pan(anchor-size/2-(anchor-size/2-pan_target)*(zoom_target/old),zoom_target)
 func update_camera():
  if terrain==null:return
@@ -238,7 +238,7 @@ func _draw():
  # Faction labels are primary; prioritize the player's label and suppress
  # nearby lower-priority town labels rather than hiding the player's numbers.
  for n in range(sim.faction_count()):
-  if sim.owned(n).size()<35:continue
+  if sim.owned(n).size()<62:continue
   var center=sim.territory_center(n)
   # Try nearby positions for the two-line label as a single group.
   var title=sim.factions[n].name.to_upper().left(24)
@@ -303,7 +303,7 @@ func _draw():
    var hint="Spread with %d soldiers" % available
    var valid=true
    if n>=0 and sim.day<=sim.OPENING_TRUCE:hint="Opening truce";valid=false
-   elif n>=0 and sim.relations[0][n].status=="accord":hint="Allied territory";valid=false
+   elif n>=0 and sim.relations[0][n].status=="accord":hint="Your ally";valid=false
    elif available<sim.neutral_soldier_cost(0)*3:hint="Not enough soldiers";valid=false
    map_hint([hint],pos,valid)
   elif not c.job.is_empty():
