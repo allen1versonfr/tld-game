@@ -252,7 +252,9 @@ func run():
  hq.tick();check(hq.hq_level(0)==2,"HQ upgrade completes")
  check(hq.income(0).funds-hq_cash==hq.HQ_CASH and hq.troop_capacity(0)-hq_cap==hq.HQ_CAPACITY and hq.troop_regen(0)-hq_recruit==hq.HQ_RECRUIT,"HQ exactly matches advertised bonuses")
  hq.change_owner(0,1)
- check(not hq.hq_active(0) and hq.hq_level(0)==0,"HQ capture suspends benefits")
+ check(hq.hq_active(0) and int(hq.factions[0].hq)!=0 and hq.hq_level(0)==1,"HQ capture moves it to new ground one level lower")
+ hq.facility_points.erase(int(hq.factions[0].hq));hq.factions[0].hq=-1
+ check(not hq.hq_active(0) and hq.hq_level(0)==0,"no HQ means no HQ benefits")
  var rebuild=int(hq.owned(0)[0])
  check(hq.rebuild_hq(0,rebuild) and hq.hq_active(0) and hq.hq_level(0)==1,"HQ reestablishes government")
  check(not hq.can_build(0,rebuild,"industry"),"HQ occupies construction point")
@@ -468,6 +470,25 @@ func run():
  check(not jam.weapon_issue(0,"jammer",jam_cell).is_empty(),"no jamming again right after a jam ends")
  jam.day=int(jam.factions[1].jammed_until)+jam.JAM_IMMUNITY_DAYS+1
  check(jam.weapon_issue(0,"jammer",jam_cell).is_empty(),"jamming works again after the cooldown")
+ # Losing an HQ moves it to safe ground for free, one level lower.
+ var mv=Sim.new();mv.reset("Move","#3a7bd5",1,false,79,"capital");mv.establish(0,0)
+ var moved_from=int(mv.factions[1].hq);mv.factions[1].hq_level=3
+ for c in mv.owned(1):mv.cells[c].settle_until=0
+ mv.change_owner(moved_from,0)
+ check(mv.hq_active(1) and int(mv.factions[1].hq)!=moved_from and mv.hq_level(1)==2,"a lost HQ moves to new ground one level lower")
+ # Your home guard fights an attack on you.
+ mv.day=mv.OPENING_TRUCE+1;mv.factions[0].troops=40000
+ mv.relations[2][0].status="war";mv.relations[0][2].status="war"
+ var raid={"id":999,"owner":2,"target":0,"enemy":0,"troops":10000,"anchor":-1,"last":-1,"progress":0}
+ mv.fronts.append(raid);mv.home_guard_clash(raid,true)
+ check(int(raid.troops)==0 and not mv.fronts.has(raid) and mv.available_troops(0)==40000-ceili(10000/1.2),"home guard stops a smaller attack")
+ # Relaxed: rivals can't attack you before day 31, you can attack them from day 8.
+ var safe=Sim.new();safe.reset("Safe","#3a7bd5",0,false,80,"capital");safe.establish(0,0)
+ safe.day=20
+ check(not safe.truce_over(1,0) and safe.truce_over(0,1) and safe.truce_over(1,2),"Relaxed safe start only protects you")
+ safe.day=31
+ check(safe.truce_over(1,0),"Relaxed safe start ends after day 30")
+ mv=null;safe=null
  # Rival turns can be spread over frames (the real game does this).
  var spread=Sim.new();spread.spread_ai=true;spread.reset("Spread","#3a7bd5",1,false,79,"capital");spread.establish(0,0)
  spread.tick(false)

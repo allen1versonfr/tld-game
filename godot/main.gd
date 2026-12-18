@@ -13,6 +13,9 @@ var funds_label: Label
 var goal_text_label:Label
 var goal_bar:ProgressBar
 var attack_alert_shown:Dictionary={}
+var counter_button:Button
+var counter_target:int=-1
+var counter_until:int=0
 var income_label: Label
 var day_label: Label
 var decision_panel:PanelContainer
@@ -331,6 +334,10 @@ func build_hud(hud:Control):
  tips_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
  var tips=vbox(tips_panel,1)
  notice=lbl("Click empty land to found your nation.",14,"d1e4df");notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;notice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;notice.custom_minimum_size.x=520;tips.add_child(notice)
+ counter_button=button(tips,"⚔  Counter-attack",func():counter_attack())
+ counter_button.visible=false;counter_button.size_flags_horizontal=Control.SIZE_SHRINK_CENTER;counter_button.custom_minimum_size.x=220
+ counter_button.add_theme_stylebox_override("normal",style("8f3a2e","e08a6e",7));counter_button.add_theme_stylebox_override("hover",style("a8473a","f0a080",7))
+ counter_button.add_theme_color_override("font_color",Color("fff1ea"))
  build_info_label=lbl("",12,"cfe5dc");build_info_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;build_info_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;build_info_label.custom_minimum_size.x=520;tips.add_child(build_info_label)
  # ---- Bottom left: news. Bottom right: zoom.
  var news=float_panel(hud,Control.PRESET_BOTTOM_LEFT,Vector2(10,-104));news.custom_minimum_size.x=330;news.grow_vertical=Control.GROW_DIRECTION_BEGIN
@@ -538,6 +545,27 @@ func on_sector_right(id:int):
  var n=int(sim.cells[id].owner)
  if n>0:open_negotiation(n)
  elif n<0 and sim.tribe_at(id)>=0:notify("%s is a neutral group. Attack it to take its land." % sim.tribe_name(sim.tribe_at(id)))
+# One click: send soldiers (your attack size) into the land the attacker is coming from.
+func counter_target_cell(rival:int)->int:
+ var edge=sim.border(0,rival)
+ if edge.is_empty():return -1
+ var aim=Vector2.ZERO;var found=false
+ for f in sim.fronts:
+  if int(f.owner)==rival and int(f.enemy)==0 and int(f.last)>=0:aim=sim.world.sectors[int(f.last)].center;found=true;break
+ if not found:return int(edge[0])
+ var best=-1;var best_d=INF
+ for id in edge:
+  var d=sim.world.sectors[id].center.distance_squared_to(aim)
+  if d<best_d:best_d=d;best=id
+ return best
+func counter_attack():
+ counter_button.visible=false
+ if counter_target<0 or not sim.founded or not sim.ending.is_empty():return
+ var id=counter_target_cell(counter_target)
+ if id<0:notify("Their land doesn't touch yours any more.",true);return
+ if sim.contest(0,id):sound.cue("alert");notify(sim.expansion_message)
+ else:notify(sim.order_error if not sim.order_error.is_empty() else "Can't counter-attack right now.",true)
+ sim.check_end();refresh()
 func op(callback:Callable,success:String="Order accepted."):
  if not sim.founded or not sim.ending.is_empty():return
  var ok=callback.call()
@@ -565,8 +593,11 @@ func refresh_money():
 func refresh_resources():
  refresh_money()
  refresh_soldiers()
- truce_label.text=("TRUCE  ·  %d days left" % (sim.OPENING_TRUCE+1-sim.day)) if sim.day<=sim.OPENING_TRUCE else "BORDERS OPEN"
- truce_label.add_theme_color_override("font_color",Color("9fd8ff") if sim.day<=sim.OPENING_TRUCE else Color("f2a89a"))
+ var safe_day=sim.truce_day(1,0)
+ if sim.day<=sim.OPENING_TRUCE:truce_label.text="TRUCE  ·  %d days left" % (sim.OPENING_TRUCE+1-sim.day)
+ elif sim.day<=safe_day:truce_label.text="SAFE START  ·  %d days left" % (safe_day+1-sim.day)
+ else:truce_label.text="BORDERS OPEN"
+ truce_label.add_theme_color_override("font_color",Color("9fd8ff") if sim.day<=safe_day else Color("f2a89a"))
  var jam=int(sim.factions[0].get("jammed_until",-1))
  if jam>=sim.day:truce_label.text+="  ·  JAMMED %dd" % (jam-sim.day+1)
  player_swatch.color=Color(sim.factions[0].color)
@@ -598,6 +629,10 @@ func refresh_goal():
   var a=sim.last_attack_on_player
   if a.has("weapon"):notify("⚠ %s hit you with %s!" % [sim.factions[int(a.from)].name,str(a.weapon)],true)
   else:notify("⚠ %s (%s) is attacking you!" % [sim.factions[int(a.from)].name,short_number(int(a.troops))],true)
+  counter_target=int(a.from);counter_until=Time.get_ticks_msec()+12000
+  counter_button.text="⚔  Counter-attack %s  (%d%%)" % [sim.factions[counter_target].name,sim.commit_percent]
+  counter_button.visible=not sim.border(0,counter_target).is_empty()
+ if counter_button!=null and counter_button.visible and Time.get_ticks_msec()>counter_until:counter_button.visible=false
 func refresh():
  refresh_resources()
  refresh_goal()

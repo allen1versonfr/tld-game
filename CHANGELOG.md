@@ -5,6 +5,10 @@
 - **No more freeze each game day:** rival nations take their daily turns in separate frames instead of all at once, and each turn is about 4× faster for a big nation (it samples building spots instead of scanning all its land).
 - **Signal Jammer cooldown:** a nation can't be jammed again for 6 days after a jam ends (rivals were jamming each other and you non-stop).
 - Smoke tests free each test world after use (peak memory about 13 GB → 6 GB).
+- **Home guard** (Ali approved the robot report's ideas): when a rival attacks you, a quarter of your soldiers at home fight that attack right away and again each day. Defenders get a 1.2× edge, so a big army at home now protects your land. Only you get this; rivals don't.
+- **Losing your HQ hurts less:** it moves for free to open settled ground near the middle of the land you have left, one level lower. Applies to everyone.
+- **Safe start on Relaxed:** rivals can't attack, strike or land boats on you before day 31. A warning comes 3 days before it ends; the top-left banner shows "SAFE START · N days left". You can still attack them from day 8.
+- **Counter-attack button:** when you're attacked, a red "⚔ Counter-attack" button shows under the alert for 12 seconds. One click sends your current attack size into the attacker's land, near where they're coming from.
 
 ## v0.10.0 — A new made-up world, water you must cross by boat, HD map
 
