@@ -444,11 +444,11 @@ func set_tool(k:String):
  if not sim.founded:
   notify("Found your nation first.",true);return
  sound.cue("click")
- tool=k;map_view.tool=k
+ tool=k;map_view.tool=k;map_view.aim=-1
  if k.begins_with("weapon:"):
   var wk=k.substr(7)
   mode_label.text="Aiming: "+sim.WEAPONS[wk].name+"  ·  Esc to cancel"
-  notify("Click a rival's land to use %s ($%s). Esc cancels." % [sim.WEAPONS[wk].name,format_number(sim.weapon_cost(0,wk))])
+  notify("Click a rival's land to aim %s ($%s), then click again inside the circle to fire. Esc cancels." % [sim.WEAPONS[wk].name,format_number(sim.weapon_cost(0,wk))])
   refresh_build_info();map_view.queue_redraw();return
  mode_label.text="Mode: "+(sim.BUILDINGS[k].name if sim.BUILDINGS.has(k) else "Command" if k=="expand" else k.capitalize())
  notify("Click land to start a spreading wave. Your HQ remains the center of your nation." if k=="expand" else "Select open owned land for "+sim.BUILDINGS[k].name+"." if sim.BUILDINGS.has(k) else "Click an opposing border point." if k=="contest" else "Select a point to inspect it.")
@@ -475,7 +475,7 @@ func refresh_build_info():
  if build_info_label==null:return
  var k=hovered_building if sim.BUILDINGS.has(hovered_building) else tool
  if not sim.BUILDINGS.has(k):
-  build_info_label.text="Drag a building icon onto your land."
+  build_info_label.text="Click a building, then click your land to place it."
   build_info_label.add_theme_color_override("font_color",Color("b7cbc8"));return
  var b=sim.BUILDINGS[k];var issue=sim.building_unlock_issue(0,k)
  build_info_label.text="%s · $%s · %d days — %s%s" % [b.name,format_number(sim.build_cost(0,k)),int(b.days),b.detail,"  "+issue if not issue.is_empty() else ""]
@@ -498,25 +498,37 @@ func on_sector(id:int):
  if not sim.founded:
   if sim.establish(0,id):
    sound.cue("found")
-   tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";map_view.focus_on(sim.world.sectors[id].center);set_speed(1);notify("Nation founded. Click land to spread your border; drag facilities onto your territory.")
+   tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";map_view.focus_on(sim.world.sectors[id].center);set_speed(1);notify("Nation founded. Click land to spread your border. To build, click a building below, then click your land.")
   else:notify("That area already belongs to a rival.",true)
  elif not sim.ending.is_empty():return
  elif tool=="expand":
   if sim.begin_expansion(id):sound.cue("order");notify(sim.expansion_message)
   elif sim.cells[id].owner==0 and int(sim.factions[0].hq)==id:show_hq_prompt()
-  elif sim.cells[id].owner==0:notify("Your land. Drag a building onto it, or click your HQ to upgrade it.")
+  elif sim.cells[id].owner==0:notify("Your land. Click a building below, then click here to place it. Click your HQ to upgrade it.")
   else:notify(sim.order_error,true)
  elif tool=="contest":
   if sim.contest(0,id):sound.cue("alert");notify(sim.expansion_message)
   else:notify(sim.order_error if not sim.order_error.is_empty() else "Choose rival territory.",true)
  elif tool.begins_with("weapon:"):
   var wk=tool.substr(7)
-  if sim.use_weapon(0,wk,id):
-   sound.cue("alert");notify(sim.events[0].text if not sim.events.is_empty() else sim.WEAPONS[wk].name+" used.")
-   tool="expand";map_view.tool=tool;mode_label.text="Mode: Command"
-  else:notify(sim.order_error if not sim.order_error.is_empty() else sim.weapon_issue(0,wk,id),true)
+  if map_view.aim_confirms(wk,id):
+   # Second click inside the locked circle: fire.
+   var at=map_view.aim
+   if sim.use_weapon(0,wk,at):
+    sound.cue("alert");notify(sim.events[0].text if not sim.events.is_empty() else sim.WEAPONS[wk].name+" used.")
+    tool="expand";map_view.tool=tool;map_view.aim=-1;mode_label.text="Mode: Command"
+   else:notify(sim.order_error if not sim.order_error.is_empty() else sim.weapon_issue(0,wk,at),true)
+  else:
+   # First click: lock the target and show the area, price and odds.
+   var issue=sim.weapon_issue(0,wk,id)
+   if issue.is_empty():
+    map_view.aim=id;sound.cue("click")
+    mode_label.text="Confirm: "+sim.WEAPONS[wk].name+"  ·  click inside the circle"
+    notify("Target locked. Click inside the circle to fire %s ($%s), or Esc to cancel." % [sim.WEAPONS[wk].name,format_number(sim.weapon_cost(0,wk))])
+   else:notify(issue,true)
+  map_view.queue_redraw()
  elif sim.BUILDINGS.has(tool):
-  if sim.build(0,id,tool):complete_placement(id,tool);return
+  if sim.build(0,id,tool,map_view.click_world):complete_placement(id,tool);return
   else:notify(sim.build_issue(0,id,tool),true)
  tab="sector";refresh()
 func on_sector_right(id:int):
@@ -564,7 +576,7 @@ func refresh_resources():
   var issue=sim.building_unlock_issue(0,k)
   card.set_state("$"+short_number(sim.build_cost(0,k)),sim.building_count(0,k),issue.is_empty(),tool==k)
   card.text=""
-  card.tooltip_text="%s · $%s\n%s · %s\n%s" % [sim.BUILDINGS[k].name,format_number(sim.build_cost(0,k)),sim.BUILDINGS[k].short,sim.BUILDINGS[k].detail,"Drag onto your land, or press %s then click." % card.hotkey if issue.is_empty() else issue]
+  card.tooltip_text="%s · $%s\n%s · %s\n%s" % [sim.BUILDINGS[k].name,format_number(sim.build_cost(0,k)),sim.BUILDINGS[k].short,sim.BUILDINGS[k].detail,"Click it (or press %s), then click your land." % card.hotkey if issue.is_empty() else issue]
  if shop_panel!=null and shop_panel.visible:refresh_shop()
  refresh_build_info()
  refresh_orders()
@@ -713,7 +725,7 @@ func render_right():
     if c.owner==-1 and sim.founded:
      right_box.add_child(text_block("Click neutral land to commit soldiers to a spreading local front."))
     elif c.owner==0:
-     right_box.add_child(text_block("Drag facilities from the bottom palette to any open area you control."))
+     right_box.add_child(text_block("Click a building in the bottom bar, then click any open area you control."))
      if not sim.hq_active(0):
       var issue=sim.hq_rebuild_issue(0,selected)
       button(right_box,"Reestablish HQ · $%d" % sim.HQ_REBUILD_COST,func():op(func():return sim.rebuild_hq(0,selected),"Headquarters reestablished."),not issue.is_empty())
@@ -890,7 +902,7 @@ func close_overlay():
  if overlay!=null:overlay.queue_free();overlay=null
  overlay_type=""
 func show_setup():
- create_overlay("Found a nation","Pick a name and color, then click any empty land to place your headquarters. Click land to spread, drag buildings onto your land, and answer the decisions that pop up.\n\n"+sim.goal_text(),"setup")
+ create_overlay("Found a nation","Pick a name and color, then click any empty land to place your headquarters. Click land to spread, click a building then your land to build, and answer the decisions that pop up.\n\n"+sim.goal_text(),"setup")
  start_name=LineEdit.new();start_name.text="Capital Republic";start_name.max_length=32;start_name.placeholder_text="Faction name";overlay_box.add_child(start_name)
  color_choice=OptionButton.new()
  for name_text in ["Turquoise","Crimson","Royal blue","Gold","Purple","Lime","Orange","Ivory"]:color_choice.add_item(name_text)
@@ -979,6 +991,7 @@ func _unhandled_key_input(event):
    KEY_C:set_tool("expand")
    KEY_ESCAPE:
     if hq_panel.visible:hq_panel.visible=false
+    elif map_view.aim>=0:map_view.aim=-1;mode_label.text="Aiming: "+sim.WEAPONS[tool.substr(7)].name+"  ·  Esc to cancel";notify("Target cleared. Click to aim again, or Esc to stop.");map_view.queue_redraw()
     elif tool!="expand" or shop_panel.visible:
      shop_panel.visible=false;tips_panel.visible=true;tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";notify("Cancelled.");map_view.queue_redraw()
     else:stop_expansion()

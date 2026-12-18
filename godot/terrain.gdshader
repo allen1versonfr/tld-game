@@ -18,6 +18,11 @@ uniform sampler2D height_map : filter_linear_mipmap, repeat_disable;
 uniform vec2 height_size = vec2(2496.0,1560.0);
 uniform float sea_level = 0.5;
 uniform float mountain_level = 0.8;
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vnoise(vec2 p){
+ vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);
+ return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);
+}
 float falloff(vec2 uv){
  // Same formula as world_fiction.gd: the map edges sink into the sea.
  return 0.5*max(smoothstep(0.36,0.5,abs(uv.x-0.5)),smoothstep(0.32,0.5,abs(uv.y-0.5)));
@@ -36,7 +41,20 @@ vec3 world_ground(vec2 uv, float h){
  vec3 c=mix(low,hill,smoothstep(0.1,0.7,up));
  c=mix(c,rock,smoothstep(mountain_level-0.02,mountain_level+0.06,h));
  float relief=smoothstep(0.55,0.75,h);
- return c*(1.0+(shade-0.5)*(0.18+0.5*relief));
+ c*=1.0+(shade-0.5)*(0.18+0.5*relief);
+ // Fine detail that appears as you zoom in, so close-ups stay sharp instead of smeared.
+ vec2 p=uv*height_size;
+ float fade1=1.0-smoothstep(0.35,1.2,length(fwidth(p*0.6)));
+ float fade2=1.0-smoothstep(0.35,1.2,length(fwidth(p*2.4)));
+ float d1=vnoise(p*0.6)-0.5;
+ float d2=vnoise(p*2.4+vec2(3.1,7.7))-0.5;
+ c*=1.0+(d1*fade1*(0.025+0.07*relief))+(d2*fade2*(0.03*relief));
+ // Faint height lines like a paper atlas: always one pixel wide, so they stay sharp at any zoom.
+ float steps=(h-sea_level)/0.035;
+ float line=abs(fract(steps-0.5)-0.5)/max(fwidth(steps),1e-4);
+ float contour=(1.0-smoothstep(0.4,1.2,line))*step(sea_level+0.02,h)*(1.0-smoothstep(0.6,2.5,fwidth(steps)*6.0));
+ c=mix(c,c*0.86,contour*0.6);
+ return c;
 }
 vec3 world_water(float h){
  vec3 deep=vec3(0.31,0.50,0.67);
@@ -45,11 +63,6 @@ vec3 world_water(float h){
  return mix(deep,shallow,smoothstep(sea_level-0.06,sea_level,h)*0.85);
 }
 
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float vnoise(vec2 p){
- vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);
- return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);
-}
 float fbm(vec2 p){
  float v=0.0;float a=0.5;
  for(int i=0;i<5;i++){v+=a*vnoise(p);p=p*2.03+vec2(1.7,9.2);a*=0.5;}
@@ -133,11 +146,8 @@ vec3 paint(vec4 top, vec4 sec, float px, vec3 ground){
  float edge = 1.0-smoothstep(1.3,2.5,px);
  return mix(land, ink, edge);
 }
-void fragment() {
- float t = smoothstep(0.0,1.0,transition);
- float h = map_mode==1 ? world_height(UV) : 1.0;
- vec3 ground = map_mode==1 ? world_ground(UV,h) : land_cover(UV);
- vec2 cell = UV*grid_size-vec2(0.5);
+vec3 owner_color(sampler2D owners, vec2 uv, vec3 ground, float t, bool blend_old){
+ vec2 cell = uv*grid_size-vec2(0.5);
  vec2 c0 = floor(cell+vec2(0.5));
  vec2 d = cell-c0;
  vec3 wx = vec3(0.5*(0.5-d.x)*(0.5-d.x), 0.75-d.x*d.x, 0.5*(0.5+d.x)*(0.5+d.x));
@@ -148,25 +158,42 @@ void fragment() {
   for(int i=0;i<3;i++){
    ivec2 p = clamp(ivec2(c0)+ivec2(i-1,j-1),ivec2(0),hi);
    int k = j*3+i;
-   now_c[k] = texelFetch(TEXTURE,p,0);
-   old_c[k] = texelFetch(previous_map,p,0);
+   now_c[k] = texelFetch(owners,p,0);
+   old_c[k] = blend_old ? texelFetch(previous_map,p,0) : now_c[k];
    w[k] = wx[i]*wy[j];
   }
  }
  vec4 top; vec4 sec; float margin;
  classify(now_c,w,top,sec,margin);
- vec4 ptop; vec4 psec; float pmargin;
- classify(old_c,w,ptop,psec,pmargin);
  // Distance to the border in screen pixels, from how fast the margin changes.
  float px = margin/max(fwidth(margin),1e-4);
- float ppx = pmargin/max(fwidth(pmargin),1e-4);
  vec3 now = paint(top,sec,px,ground);
- vec3 before = paint(ptop,psec,ppx,ground);
- vec3 col = mix(before,now,t);
+ if (!blend_old) return now;
+ vec4 ptop; vec4 psec; float pmargin;
+ classify(old_c,w,ptop,psec,pmargin);
+ float ppx = pmargin/max(fwidth(pmargin),1e-4);
+ return mix(paint(ptop,psec,ppx,ground),now,t);
+}
+void fragment() {
+ float t = smoothstep(0.0,1.0,transition);
+ bool blend_old = t<0.999;
+ float h = map_mode==1 ? world_height(UV) : 1.0;
+ vec3 ground = map_mode==1 ? world_ground(UV,h) : land_cover(UV);
+ // Four sub-pixel samples (rotated grid) smooth out stair-steps on borders.
+ vec2 du = dFdx(UV); vec2 dv = dFdy(UV);
+ vec3 col = vec3(0.0);
+ col += owner_color(TEXTURE,UV+du*0.125+dv*0.375,ground,t,blend_old);
+ col += owner_color(TEXTURE,UV-du*0.375+dv*0.125,ground,t,blend_old);
+ col += owner_color(TEXTURE,UV-du*0.125-dv*0.375,ground,t,blend_old);
+ col += owner_color(TEXTURE,UV+du*0.375-dv*0.125,ground,t,blend_old);
+ col *= 0.25;
  if (map_mode==1){
   // Crisp coastline straight from the height map, sharp at any zoom.
   float coast = (h-sea_level)/max(fwidth(h),1e-5);
   vec3 sea = world_water(h);
+  // Gentle wave texture on the sea, only when zoomed in enough to see it.
+  vec2 sp = UV*height_size;
+  float sfade = 1.0-smoothstep(0.35,1.2,length(fwidth(sp*1.5)));
   col = mix(sea, col, smoothstep(-0.6,0.6,coast));
   col = mix(col, vec3(0.16,0.26,0.32), (1.0-smoothstep(0.5,1.5,abs(coast)))*0.85);
  }

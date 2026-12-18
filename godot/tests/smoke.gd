@@ -447,12 +447,23 @@ func run():
   main.sim.expansion_step(3)
   if main.sim.expansion_target<0:break
  main.sim.factions[0].funds=1000
- var screen=main.map_view.to_screen(main.sim.world.sectors[1].center)
- check(main.map_view._can_drop_data(screen,{"type":"building","kind":"industry"}),"valid drag preview")
- main.map_view._drop_data(screen,{"type":"building","kind":"industry"})
- check(main.sim.cells[1].job.kind=="industry","UI native drag/drop build")
- check(not main.map_view._can_drop_data(main.map_view.to_screen(main.sim.world.sectors[main.sim.cells.size()-1].center),{"type":"building","kind":"industry"}),"reject unowned drag drop")
- check(not main.map_view._can_drop_data(screen,{"type":"building","kind":"industry"}),"reject occupied construction")
+ # Click-and-place: click the building slot, then click your land.
+ check(main.build_cards.values()[0]._get_drag_data(Vector2.ZERO)==null,"building slots no longer drag")
+ main.set_tool("industry")
+ main.map_view.click_world=main.sim.world.sectors[1].center
+ main.on_sector(1)
+ check(main.sim.cells[1].job.kind=="industry","click a building, then click your land to build")
+ main.set_tool("industry");main.on_sector(1)
+ check(main.sim.cells[1].job.kind=="industry" and not main.sim.order_error.contains("ERROR"),"a second click on a busy spot does nothing")
+ # Weapons: first click locks the target, second click inside the circle fires.
+ main.sim.day=main.sim.OPENING_TRUCE+1;main.sim.factions[0].funds=100000
+ var ui_rival=-1
+ for c in range(main.sim.cells.size()):
+  if int(main.sim.cells[c].owner)==1 and int(main.sim.factions[1].hq)!=c:ui_rival=c;break
+ main.set_tool("weapon:jammer");main.on_sector(ui_rival)
+ check(main.map_view.aim==ui_rival and int(main.sim.factions[1].get("jammed_until",0))<=main.sim.day,"first weapon click only aims")
+ main.on_sector(ui_rival)
+ check(main.map_view.aim==-1 and int(main.sim.factions[1].jammed_until)>main.sim.day and main.tool=="expand","second click inside the circle fires")
  main.refresh()
  await process_frame
  for t in ["sector","government","buildings","diplomacy","log"]:

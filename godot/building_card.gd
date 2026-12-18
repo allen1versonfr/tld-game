@@ -55,6 +55,9 @@ func _draw():
  draw_string(f,Vector2(0,size.y-7),cost_text,HORIZONTAL_ALIGNMENT_CENTER,size.x,13,price_col)
 
 func _get_drag_data(_at_position:Vector2)->Variant:
+ # Buildings are placed with clicks now (click the slot, then click your land).
+ return null
+func _old_drag_data()->Variant:
  if disabled or item_type!="building":return null
  var preview=PanelContainer.new()
  preview.mouse_filter=Control.MOUSE_FILTER_IGNORE

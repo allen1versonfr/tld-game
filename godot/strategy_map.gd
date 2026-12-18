@@ -36,6 +36,10 @@ var height_world=null
 var backdrop:ColorRect
 var day_fraction=0.0
 var building_drag_active=false
+const HudIcon=preload("res://hud_icon.gd")
+var mouse_world=Vector2.INF # where the cursor is on the map
+var click_world=Vector2.INF # where the last left click landed on the map
+var aim=-1 # weapons: the spot locked in by the first click, waiting for a confirm click
 func _ready():
  mouse_filter=Control.MOUSE_FILTER_STOP
  mouse_exited.connect(func():hovered=-1;queue_redraw())
@@ -113,7 +117,8 @@ func _gui_input(event):
    if event.pressed:press=event.position;moved=false
    accept_event()
   elif event.button_index==MOUSE_BUTTON_LEFT and event.pressed and sim!=null and not building_drag_active:
-   var id=sim.world.hit(to_world(event.position))
+   click_world=to_world(event.position)
+   var id=sim.world.hit(click_world)
    if id>=0:sector_clicked.emit(id)
    accept_event()
  elif event is InputEventMouseMotion and sim!=null:
@@ -121,7 +126,8 @@ func _gui_input(event):
    pan_target=clamp_pan(pan_target+event.relative,zoom_target)
    if event.position.distance_to(press)>4:moved=true
   else:
-   hovered=sim.world.hit(to_world(event.position));queue_redraw()
+   mouse_world=to_world(event.position)
+   hovered=sim.world.hit(mouse_world);queue_redraw()
 func _can_drop_data(at_position:Vector2,data:Variant)->bool:
  if sim==null or not data is Dictionary or data.get("type","")!="building":return false
  drop_type=str(data.get("kind",""));drop_position=to_world(at_position)
@@ -237,9 +243,12 @@ func building_marker(kind:String,point:Vector2,n:int,under_construction:bool=fal
  drawn_label_rects.append(Rect2(screen-Vector2(16,16),Vector2(32,32)))
  var fill=Color("182d35") if not under_construction else Color("705332")
  var edge=Color(sim.factions[n].color) if n>=0 else Color("e4c78e")
- draw_rect(Rect2(screen-Vector2(radius,radius),Vector2(radius*2,radius*2)),fill)
- draw_rect(Rect2(screen-Vector2(radius,radius),Vector2(radius*2,radius*2)),edge,false,1.6)
- label_at(sim.BUILDINGS[kind].icon,point,Color("f3ebd4"),14)
+ # A small rounded badge with the same drawn icon as the bottom bar.
+ var badge=StyleBoxFlat.new();badge.bg_color=fill;badge.border_color=edge;badge.set_border_width_all(2);badge.set_corner_radius_all(6);badge.anti_aliasing=true;badge.corner_detail=6
+ badge.shadow_color=Color(0,0,0,0.35);badge.shadow_size=3
+ var box=Rect2(screen-Vector2(radius+2,radius+2),Vector2(radius*2+4,radius*2+4))
+ draw_style_box(badge,box)
+ HudIcon.draw(self,kind,box.grow(-4.5),Color("f3ebd4") if not under_construction else Color("ffe0a0"))
  if under_construction:
   draw_arc(screen,15,0,TAU,32,Color("574c39"),2,true)
   draw_arc(screen,15,-PI/2,-PI/2+TAU*maxf(0.02,progress),32,Color("ffe0a0"),2,true)
@@ -450,32 +459,56 @@ func draw_strikes():
   draw_circle(pos,rad*(0.4+age*0.6),Color(col,0.25*(1.0-age)))
   draw_arc(pos,rad*(0.3+age*0.9),0,TAU,48,Color(col,1.0-age),3,true)
  if not strike_flashes.is_empty():queue_redraw()
+func weapon_radius_world(kind:String)->float:
+ return sim.km(float(sim.WEAPONS[kind].get("radius",1.0)))/sim.world.MAP_WIDTH_KM*sim.world.WIDTH
+func aim_confirms(kind:String,id:int)->bool:
+ # A second click inside the locked circle (or very near its center) fires.
+ if aim<0 or id<0:return false
+ var reach=maxf(weapon_radius_world(kind),12.0/view_scale())
+ return sim.world.sectors[id].center.distance_to(sim.world.sectors[aim].center)<=reach
 func prepare_hint():
  var w=sim.world
  # Preview precise drop validity, both for drag-and-drop and click placement.
  var preview_kind=drop_type if building_drag_active else tool
- var preview_pos=drop_position if building_drag_active else w.sectors[hovered].center if hovered>=0 else Vector2.INF
- if sim.founded and tool.begins_with("weapon:") and hovered>=0 and not building_drag_active:
+ var preview_pos=drop_position if building_drag_active else (mouse_world if sim.BUILDINGS.has(tool) and mouse_world.is_finite() else w.sectors[hovered].center if hovered>=0 else Vector2.INF)
+ if sim.founded and tool.begins_with("weapon:") and (hovered>=0 or aim>=0) and not building_drag_active:
   var kind=tool.substr(7);var wpn=sim.WEAPONS[kind]
-  var issue=sim.weapon_issue(0,kind,hovered);var valid=issue.is_empty()
-  var pos=to_screen(w.sectors[hovered].center)
-  var col=Color("ffb070") if valid else Color("f08383")
-  var rad=maxf(10.0,sim.km(float(wpn.get("radius",1.0)))/w.MAP_WIDTH_KM*w.WIDTH*view_scale())
-  draw_circle(pos,rad,Color(col,0.12));draw_arc(pos,rad,0,TAU,48,col,2,true)
-  draw_line(pos-Vector2(9,0),pos+Vector2(9,0),col,1.5,true);draw_line(pos-Vector2(0,9),pos+Vector2(0,9),col,1.5,true)
-  var odds=""
-  var target=int(sim.cells[hovered].owner)
-  if valid and wpn.get("air",false) and target>0:
-   var chance=sim.intercept_chance(target,hovered)
-   if chance>0:odds="  ·  %d%% chance it is shot down" % roundi(chance*100)
-  map_hint(["%s · $%s" % [wpn.name,short_text(sim.weapon_cost(0,kind))],(wpn.short+odds) if valid else issue,"Click to fire · Esc to cancel" if valid else "Esc to cancel"],pos,valid)
+  var rad=maxf(10.0,weapon_radius_world(kind)*view_scale())
+  if aim>=0:
+   # Locked target: solid circle, full details and a confirm prompt.
+   var issue=sim.weapon_issue(0,kind,aim);var valid=issue.is_empty()
+   var pos=to_screen(w.sectors[aim].center)
+   var col=Color("ffb070") if valid else Color("f08383")
+   var pulse=0.5+0.5*sin(Time.get_ticks_msec()/180.0)
+   draw_circle(pos,rad,Color(col,0.16+0.08*pulse));draw_arc(pos,rad,0,TAU,64,col,3,true)
+   draw_arc(pos,rad+5+3*pulse,0,TAU,64,Color(col,0.45),1.5,true)
+   draw_line(pos-Vector2(12,0),pos+Vector2(12,0),col,2,true);draw_line(pos-Vector2(0,12),pos+Vector2(0,12),col,2,true)
+   var target=int(sim.cells[aim].owner)
+   var lines=["%s · $%s" % [wpn.name,short_text(sim.weapon_cost(0,kind))]]
+   if target>=0:lines.append("Target: %s" % sim.factions[target].name)
+   lines.append(wpn.short if valid else issue)
+   if valid and wpn.get("air",false) and target>0:
+    var chance=sim.intercept_chance(target,aim)
+    if chance>0:lines.append("%d%% chance it is shot down" % roundi(chance*100))
+   lines.append("Click inside the circle to FIRE · Esc to cancel" if valid else "Esc to cancel")
+   map_hint(lines,pos+Vector2(rad*0.7,-rad*0.7),valid)
+   queue_redraw()
+  if hovered>=0 and (aim<0 or w.sectors[hovered].center.distance_to(w.sectors[aim].center)>weapon_radius_world(kind)):
+   # Free aiming: a light preview circle that follows the cursor.
+   var issue=sim.weapon_issue(0,kind,hovered);var valid=issue.is_empty()
+   var pos=to_screen(w.sectors[hovered].center)
+   var col=Color("ffb070") if valid else Color("f08383")
+   draw_circle(pos,rad,Color(col,0.07));draw_arc(pos,rad,0,TAU,48,Color(col,0.7),1.5,true)
+   draw_line(pos-Vector2(9,0),pos+Vector2(9,0),col,1.5,true);draw_line(pos-Vector2(0,9),pos+Vector2(0,9),col,1.5,true)
+   if aim<0:map_hint(["%s · $%s" % [wpn.name,short_text(sim.weapon_cost(0,kind))],wpn.short if valid else issue,"Click to aim · Esc to cancel" if valid else "Esc to cancel"],pos,valid)
  elif sim.founded and sim.BUILDINGS.has(preview_kind) and preview_pos.is_finite():
   var id=w.hit(preview_pos);var issue=sim.build_issue(0,id,preview_kind)
   var valid=issue.is_empty()
   var pos=to_screen(preview_pos)
   var col=Color("77e6b8") if valid else Color("f08383")
   draw_circle(pos,18,Color(col,0.15));draw_arc(pos,18,0,TAU,32,col,2,true)
-  map_hint(["%s · $%d · %dd" % [sim.BUILDINGS[preview_kind].name,sim.build_cost(0,preview_kind),int(sim.BUILDINGS[preview_kind].days)],"Release to build" if building_drag_active and valid else "Click to build" if valid else issue],pos,valid)
+  HudIcon.draw(self,preview_kind,Rect2(pos-Vector2(11,11),Vector2(22,22)),Color(col,0.9))
+  map_hint(["%s · $%d · %dd" % [sim.BUILDINGS[preview_kind].name,sim.build_cost(0,preview_kind),int(sim.BUILDINGS[preview_kind].days)],"Release to build" if building_drag_active and valid else "Click to place it here · Esc to cancel" if valid else issue],pos,valid)
  elif sim.founded and hovered>=0 and hovered<w.sectors.size() and not building_drag_active and w.is_water(hovered):
   map_hint(["Open water","Land can't spread across it.","Build a Port on your coast to cross by boat."],to_screen(w.sectors[hovered].center),false)
  elif sim.founded and hovered>=0 and hovered<w.sectors.size() and not building_drag_active:

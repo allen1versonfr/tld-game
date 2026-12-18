@@ -64,6 +64,20 @@ func run():
  await create_timer(0.3).timeout
  await capture("hq.png")
  main.hq_panel.visible=false
+ # Weapon aiming: the first click locks the target and shows the area to confirm.
+ main.sim.day=main.sim.OPENING_TRUCE+1
+ var rival_hq=int(main.sim.factions[1].hq)
+ var rival_spot=-1
+ for nb in world.sectors[rival_hq].neighbors:
+  if int(main.sim.cells[nb].owner)==1:rival_spot=nb;break
+ if rival_spot>=0:
+  main.map_view.focus_on(world.sectors[rival_spot].center)
+  await create_timer(0.8).timeout
+  main.set_tool("weapon:jammer");main.on_sector(rival_spot)
+  main.map_view.hovered=rival_spot
+  await create_timer(0.3).timeout
+  await capture("aim.png")
+  main.set_tool("expand")
  main.map_view.zoom_by(2.8,main.map_view.to_screen(world.sectors[hq].center))
  await create_timer(0.8).timeout
  await capture("zoom.png")
