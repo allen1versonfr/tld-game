@@ -1,3 +1,14 @@
+## v0.8.0 — Wider region, local groups, sharper look
+
+- **Much bigger map, more real land.** The map now runs from Frederick to Fredericksburg and from Warrenton to Baltimore and Annapolis (about 125 × 130 km, ~4× the area of v0.7). 432×450 = 194,400 ownership points. New towns, rivers (Monocacy, Patapsco, Severn, South, lower Patuxent, Rappahannock, Mattawoman, Quantico Creek, Cedar Run), lakes, parks and roads (I-70, I-97, I-695, BW Parkway, US-15, US-301, MD-4 and more). All generalized and approximate.
+- **Zoom out further** (to 0.6×, beyond the whole map) and zoom in further (24×). The game starts closer on your HQ.
+- **Neutral land is now 100 small local groups** (fictional names like "Ashford Militia" or "Cedargate League") with their own defenders. Taking their land costs extra soldiers per point and weakens them; they slowly rebuild. Their names, defender counts and soft gray borders show on the map, and hovering shows a card. When you take a group's last land it joins your nation.
+- **Sharper map:** territory borders are drawn as smooth, rounded curves instead of pixel steps; calmer ground texture; clearer borders.
+- **Nicer UI:** crisp system font (Segoe UI on Windows), rounded panels with soft shadows, cleaner buttons, tooltips and scrollbars. The window opens maximized.
+- **Hover text no longer overlaps:** the hover card is placed first and map labels move out of its way; attack markers keep their space too.
+- Borders spread a bit faster per pulse to suit the bigger map; the campaign limit is day 160 (was 120).
+- Saves: v0.5-v0.7 saves are placed onto the wider map without moving buildings or HQs. New save file `tld_save_v080.json`; older files are kept.
+
 ## v0.7.0 — Full-screen map, negotiations, decisions with real trade-offs
 
 - **The map fills the whole window.** Everything else floats on top in small boxes: a clock/menu box (top left) with a **goal bar** showing how close you are to holding 50% of the map and who leads; a nations ranking with your active attacks and Recall buttons (top right); a 5-line news feed (bottom left); a thin bottom bar with soldiers, attack %, dollars and building icons. Territory/Alliances/Economy/Log open as a drawer on the right only when you ask for them.

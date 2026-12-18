@@ -45,8 +45,8 @@ var expand_accumulator=0.0
 var hud_accumulator=0.0
 const EXPANSION_PULSE=0.075
 const DAY_DURATION=6.0
-const SAVE_PATH="user://tld_save_v070.json"
-const OLDER_SAVES=["user://tld_save_v061.json","user://tld_save_v060.json","user://tld_save_v050.json","user://tld_save_v044.json","user://tld_save_v042.json","user://tld_save_v04.json","user://tld_save_v03.json"]
+const SAVE_PATH="user://tld_save_v080.json"
+const OLDER_SAVES=["user://tld_save_v070.json","user://tld_save_v061.json","user://tld_save_v060.json","user://tld_save_v050.json","user://tld_save_v044.json","user://tld_save_v042.json","user://tld_save_v04.json","user://tld_save_v03.json"]
 var updater
 var update_button:Button
 var update_status:Label
@@ -74,25 +74,48 @@ var order_signature=""
 var front_labels={}
 var map_panel:PanelContainer
 var right_panel:PanelContainer
-func style(bg:String,border:String="293c46",radius:int=5)->StyleBoxFlat:
+func style(bg:String,border:String="293c46",radius:int=8,shadow:int=0)->StyleBoxFlat:
  var s=StyleBoxFlat.new()
  s.bg_color=Color(bg);s.border_color=Color(border);s.set_border_width_all(1);s.set_corner_radius_all(radius)
- s.content_margin_left=10;s.content_margin_right=10;s.content_margin_top=8;s.content_margin_bottom=8
+ s.content_margin_left=12;s.content_margin_right=12;s.content_margin_top=9;s.content_margin_bottom=9
+ s.anti_aliasing=true;s.corner_detail=10
+ if shadow>0:s.shadow_size=shadow;s.shadow_color=Color(0,0,0,0.38);s.shadow_offset=Vector2(0,3)
  return s
+var ui_font:SystemFont
+var ui_font_bold:SystemFont
+func make_font(weight:int)->SystemFont:
+ # Crisp system UI font (Segoe UI on Windows) with smooth antialiasing.
+ var f=SystemFont.new()
+ f.font_names=PackedStringArray(["Segoe UI","Segoe UI Variable Text","Inter","Noto Sans","Ubuntu","DejaVu Sans","Arial"])
+ f.font_weight=weight;f.antialiasing=TextServer.FONT_ANTIALIASING_GRAY;f.hinting=TextServer.HINTING_LIGHT
+ f.subpixel_positioning=TextServer.SUBPIXEL_POSITIONING_AUTO;f.allow_system_fallback=true
+ return f
 func theme_make()->Theme:
  var t=Theme.new()
+ ui_font=make_font(500);ui_font_bold=make_font(650)
+ t.default_font=ui_font
  t.default_font_size=16
- t.set_color("font_color","Label",Color("e3e9e5"))
- t.set_color("font_color","Button",Color("dfebe8"))
- t.set_color("font_hover_color","Button",Color("ffffff"))
- t.set_color("font_disabled_color","Button",Color("74828a"))
- t.set_stylebox("normal","Button",style("1a2a35","3a4d55",4))
- t.set_stylebox("hover","Button",style("2e4550","76a49c",4))
- t.set_stylebox("pressed","Button",style("34534f","83d2be",4))
- t.set_stylebox("disabled","Button",style("15212a","26363f",4))
- t.set_stylebox("panel","PanelContainer",style("111e28","31434d",5))
- t.set_stylebox("background","ProgressBar",style("263640","263640",3))
- var fill=style("deaf6f","deaf6f",3);t.set_stylebox("fill","ProgressBar",fill)
+ t.set_color("font_color","Label",Color("e6ece8"))
+ for kind in ["Button","OptionButton","CheckBox"]:
+  t.set_color("font_color",kind,Color("e2ece9"))
+  t.set_color("font_hover_color",kind,Color("ffffff"))
+  t.set_color("font_pressed_color",kind,Color("fff4dc"))
+  t.set_color("font_disabled_color",kind,Color("6f7e86"))
+  t.set_stylebox("normal",kind,style("1a2a34","33495300",7))
+  t.set_stylebox("hover",kind,style("243a45","6fae9e",7))
+  t.set_stylebox("pressed",kind,style("2d4f4a","8fdcc6",7))
+  t.set_stylebox("disabled",kind,style("141f27","22323a00",7))
+  t.set_stylebox("focus",kind,StyleBoxEmpty.new())
+ t.set_stylebox("panel","PanelContainer",style("0f1a22ee","2a3e48",10,12))
+ t.set_stylebox("panel","TooltipPanel",style("101c24f4","4f7a72",8,10))
+ t.set_color("font_color","TooltipLabel",Color("e6ece8"))
+ t.set_stylebox("background","ProgressBar",style("22323b","22323b",5))
+ var fill=style("e2b471","e2b471",5);t.set_stylebox("fill","ProgressBar",fill)
+ var grab=style("3b525c","3b525c00",4);grab.content_margin_left=3;grab.content_margin_right=3
+ t.set_stylebox("grabber","VScrollBar",grab);t.set_stylebox("grabber_highlight","VScrollBar",style("56757f","56757f00",4))
+ var track=StyleBoxEmpty.new();track.content_margin_left=4;track.content_margin_right=4
+ t.set_stylebox("scroll","VScrollBar",track)
+ t.set_constant("separation","HSeparator",10);t.set_constant("separation","VSeparator",10)
  return t
 func lbl(txt:String,size_px:int=15,col:String="dce7e4")->Label:
  var l=Label.new();l.text=txt;l.add_theme_font_size_override("font_size",size_px);l.add_theme_color_override("font_color",Color(col));return l
@@ -112,7 +135,7 @@ func separator(parent:Node):parent.add_child(HSeparator.new())
 func small_button(parent:Node,txt:String,cb:Callable,disabled:bool=false)->Button:
  var b=button(parent,txt,cb,disabled);b.custom_minimum_size.y=28;b.add_theme_font_size_override("font_size",13);return b
 func float_panel(parent:Control,preset:int,offset:Vector2)->PanelContainer:
- var p=PanelContainer.new();p.add_theme_stylebox_override("panel",style("0f1b24e6","2c4049",6));parent.add_child(p)
+ var p=PanelContainer.new();p.add_theme_stylebox_override("panel",style("0e1920e8","2a3e48",10,12));parent.add_child(p)
  p.set_anchors_and_offsets_preset(preset)
  p.position+=offset
  if preset in [Control.PRESET_TOP_RIGHT,Control.PRESET_BOTTOM_RIGHT]:p.grow_horizontal=Control.GROW_DIRECTION_BEGIN
@@ -131,7 +154,7 @@ func _ready():
  sim.reset("Capital Republic",colors[0],1,false,Time.get_ticks_msec())
  # v0.7: the map fills the window; everything else floats over it in small boxes.
  map_panel=PanelContainer.new();map_panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new());map_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);add_child(map_panel)
- map_view=StrategyMap.new();map_view.sim=sim;map_view.custom_minimum_size=Vector2(350,350);map_panel.add_child(map_view);map_view.sector_clicked.connect(on_sector);map_view.building_placed.connect(on_building_placed)
+ map_view=StrategyMap.new();map_view.sim=sim;map_view.font=ui_font;map_view.custom_minimum_size=Vector2(350,350);map_panel.add_child(map_view);map_view.sector_clicked.connect(on_sector);map_view.building_placed.connect(on_building_placed)
  var hud=Control.new();hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);hud.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(hud)
  # Top left: game clock, speed and menu.
  var clock=float_panel(hud,Control.PRESET_TOP_LEFT,Vector2(10,10))
@@ -160,7 +183,7 @@ func _ready():
  front_box=vbox(board_box,2)
  offer_box=vbox(board_box,3)
  # Right drawer: details, alliances, economy. Hidden until opened.
- right_panel=PanelContainer.new();right_panel.add_theme_stylebox_override("panel",style("111e28f2","31434d",6));right_panel.clip_contents=true;hud.add_child(right_panel)
+ right_panel=PanelContainer.new();right_panel.add_theme_stylebox_override("panel",style("0e1920f0","2a3e48",10,14));right_panel.clip_contents=true;hud.add_child(right_panel)
  right_panel.anchor_left=1;right_panel.anchor_right=1;right_panel.anchor_top=0;right_panel.anchor_bottom=1
  right_panel.grow_horizontal=Control.GROW_DIRECTION_BEGIN;right_panel.offset_left=-350;right_panel.offset_right=-10;right_panel.offset_top=400;right_panel.offset_bottom=-205
  right_panel.visible=false
@@ -200,8 +223,8 @@ func _ready():
  var force=vbox(command,1);force.custom_minimum_size.x=220
  troop_label=lbl("SOLDIERS 0 / 0",20,"e7fff2");force.add_child(troop_label)
  troop_bar=ProgressBar.new();troop_bar.show_percentage=false;troop_bar.custom_minimum_size.y=6
- var bar_fill=style("63c9b1","63c9b1",2);bar_fill.content_margin_top=2;bar_fill.content_margin_bottom=2
- var bar_bg=style("263640","263640",2);bar_bg.content_margin_top=2;bar_bg.content_margin_bottom=2
+ var bar_fill=style("63c9b1","63c9b1",4);bar_fill.content_margin_top=2;bar_fill.content_margin_bottom=2
+ var bar_bg=style("22323b","22323b",4);bar_bg.content_margin_top=2;bar_bg.content_margin_bottom=2
  troop_bar.add_theme_stylebox_override("fill",bar_fill);troop_bar.add_theme_stylebox_override("background",bar_bg);force.add_child(troop_bar)
  troop_detail=lbl("Available 0 · Deployed 0",13,"c0e9d6");force.add_child(troop_detail)
  command.add_child(VSeparator.new())
@@ -231,7 +254,7 @@ func _ready():
  small_button(menus,"Alliances",func():right_panel.visible=true;set_tab("diplomacy"))
  small_button(menus,"Economy",func():right_panel.visible=true;set_tab("government"))
  # Story decisions pop up at the top center without pausing the game.
- decision_panel=PanelContainer.new();decision_panel.custom_minimum_size.x=420;decision_panel.add_theme_stylebox_override("panel",style("16262fee","e7bd78",7));decision_panel.visible=false;hud.add_child(decision_panel)
+ decision_panel=PanelContainer.new();decision_panel.custom_minimum_size.x=420;decision_panel.add_theme_stylebox_override("panel",style("15242cf4","d9b06d",12,16));decision_panel.visible=false;hud.add_child(decision_panel)
  decision_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP);decision_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;decision_panel.offset_top=150
  decision_box=vbox(decision_panel,8)
  set_commit(sim.commit_percent)
@@ -720,7 +743,7 @@ func load_game():
  if not data is Dictionary or not sim.restore(data):notify("Incompatible save.");return
  close_overlay();accumulator=0.0;expand_accumulator=0.0;map_view.fit();selected=int(sim.factions[0].hq);map_view.selected=selected;tab="sector";tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";set_commit(sim.commit_percent);refresh();set_speed(0);notify("Campaign restored. Press 1× to resume.")
 func export_feedback():
- var path="user://playtest-v0.7.0.json"
+ var path="user://playtest-v0.8.0.json"
  var f=FileAccess.open(path,FileAccess.WRITE)
  if f==null:return
  f.store_string(JSON.stringify({"day":sim.day,"stats":sim.stats,"tension":sim.tension,"ending":sim.ending,"story":sim.story_choices},"\t"))

@@ -10,7 +10,7 @@
 
 - `godot/main.gd`: native scene UI, commands, construction, campaign panels, save/load.
 - `godot/simulation.gd`: authoritative deterministic game state; fictional factions, soldier pool and fronts, dollars, facilities, story decisions (replace research), alliances and negotiation terms, AI, save schema/migrations.
-- `godot/world.gd`: 448×284 invisible ownership points; hand-placed generalized backdrop data (urban areas, parks, lakes, streams, roads, labels), widened D.C. metro geographic extent and generalized labels/river data.
+- `godot/world.gd`: 432×450 invisible ownership points over Frederick–Fredericksburg–Baltimore–Annapolis; 100 generated neutral local groups (tribes); hand-placed generalized backdrop data (urban areas, parks, lakes, streams, roads, labels), widened D.C. metro geographic extent and generalized labels/river data.
 - `godot/strategy_map.gd`: map camera, incremental ownership texture updates, pointer and drag/drop, progress markers. `godot/terrain.gdshader` draws procedural land cover/towns/parks, tints owned land, interpolates ownership changes and draws borders on the GPU.
 - `godot/sound.gd`: procedural original sound cues and persistent effects toggle.
 - `godot/building_card.gd`: draggable facility control.

@@ -13,6 +13,7 @@ var press=Vector2.ZERO
 var moved=false
 var hovered=-1
 var font=ThemeDB.fallback_font
+var hint_request:Dictionary={}
 var land_texture:ImageTexture
 var previous_texture:ImageTexture
 var land_image:Image
@@ -58,13 +59,13 @@ func fit():
  zoom_target=1.0;pan_target=Vector2.ZERO
 func focus_on(point:Vector2):
  # Fill more of the map panel while retaining the original geographical aspect.
- zoom_target=clampf(size.x/(world_size().x*fit_scale())*2.1,3.0,5.0)
+ zoom_target=clampf(size.x/(world_size().x*fit_scale())*3.2,4.0,7.0)
  var span=world_size()*fit_scale()*zoom_target
  var limit=Vector2(maxf(0,(span.x-size.x)/2),maxf(0,(span.y-size.y)/2))
  pan_target=((world_size()/2-point)*fit_scale()*zoom_target).clamp(-limit,limit)
 func zoom_by(amount:float,anchor:Vector2):
  var old=zoom_target
- zoom_target=clampf(old*amount,0.9,16.0)
+ zoom_target=clampf(old*amount,0.6,24.0)
  pan_target=clamp_pan(anchor-size/2-(anchor-size/2-pan_target)*(zoom_target/old),zoom_target)
 func update_camera():
  if terrain==null:return
@@ -156,8 +157,13 @@ func label_at(txt:String,p:Vector2,col:Color=Color("e6f3ef"),fsize:int=14,avoid_
  var baseline=screen-Vector2(width/2,-fsize/3)
  draw_string_outline(font,baseline,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize,4,Color("13272d"))
  draw_string(font,baseline,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize,col)
+func tribe_tone(t:int)->Color:
+ # A unique invisible code per neutral group (alpha 0) so the shader can
+ # draw soft borders between groups.
+ return Color(float((t*37+11)%251)/255.0,float((t*91+29)%241)/255.0,float((t*53+7)%239)/255.0,0.0)
 func cell_tone(id:int)->Color:
  var cell=sim.cells[id];var n=int(cell.owner)
+ if n<0:return tribe_tone(sim.world.tribe_of[id])
  var tone:Color=palette[n+1]
  if n>=0 and int(cell.settle_until)>sim.day:tone=tone.lerp(Color("d3b77d"),0.24)
  return tone
@@ -209,15 +215,25 @@ func building_marker(kind:String,point:Vector2,n:int,under_construction:bool=fal
 func map_hint(lines:Array,point:Vector2,valid:bool=true):
  var width=0.0
  for line in lines:width=maxf(width,font.get_string_size(str(line),HORIZONTAL_ALIGNMENT_LEFT,-1,14).x)
- width+=18
- var height=lines.size()*21+10
- var p=point+Vector2(14,-height-8)
- p.x=clampf(p.x,3,maxf(3,size.x-width-3));p.y=clampf(p.y,3,maxf(3,size.y-height-3))
- var col=Color("a8e0ce") if valid else Color("fac1b3")
- draw_rect(Rect2(p,Vector2(width,height)),Color("13272d"))
- draw_rect(Rect2(p,Vector2(width,height)),Color("597d79") if valid else Color("b27470"),false,1)
+ width+=24
+ var height=lines.size()*21+14
+ var p=point+Vector2(16,-height-10)
+ p.x=clampf(p.x,4,maxf(4,size.x-width-4));p.y=clampf(p.y,4,maxf(4,size.y-height-4))
+ hint_request={"lines":lines,"rect":Rect2(p,Vector2(width,height)),"valid":valid}
+ drawn_label_rects.append(Rect2(p,Vector2(width,height)).grow(6))
+func draw_hint():
+ if hint_request.is_empty():return
+ var r:Rect2=hint_request.rect;var valid:bool=hint_request.valid
+ # Soft shadow, rounded card, then the text.
+ var shadow=StyleBoxFlat.new();shadow.bg_color=Color(0,0,0,0.0);shadow.shadow_color=Color(0,0,0,0.45);shadow.shadow_size=10;shadow.set_corner_radius_all(8)
+ draw_style_box(shadow,r)
+ var card=StyleBoxFlat.new();card.bg_color=Color("101c24f2");card.set_corner_radius_all(8);card.set_border_width_all(1)
+ card.border_color=Color("5f8c84") if valid else Color("b27470");card.anti_aliasing=true
+ draw_style_box(card,r)
+ var lines:Array=hint_request.lines
  for i in range(lines.size()):
-  draw_string(font,p+Vector2(9,19+i*21),str(lines[i]),HORIZONTAL_ALIGNMENT_LEFT,-1,14,col)
+  var col=Color("f3ead6") if i==0 else (Color("a8e0ce") if valid else Color("fac1b3")) if i==lines.size()-1 else Color("c3d3cf")
+  draw_string(font,r.position+Vector2(12,21+i*21),str(lines[i]),HORIZONTAL_ALIGNMENT_LEFT,-1,14,col)
 func ellipse_points(center:Vector2,rx:float,ry:float,degrees:float)->PackedVector2Array:
  var out=PackedVector2Array()
  for i in range(28):
@@ -261,6 +277,15 @@ func _draw():
  var w=sim.world;var sc=view_scale()
  var bounds=Rect2(to_screen(Vector2.ZERO),world_size()*sc)
  drawn_label_rects.clear()
+ # Work out the hover card first so map labels make room for it.
+ hint_request={}
+ prepare_hint()
+ # Keep room for your own attack markers and their soldier counts.
+ for f in sim.fronts:
+  if int(f.owner)!=0:continue
+  var source_id=int(f.last) if int(f.last)>=0 else int(f.anchor)
+  if source_id<0 or source_id>=w.sectors.size():continue
+  drawn_label_rects.append(Rect2(to_screen(front_positions.get(int(f.id),w.sectors[source_id].center))-Vector2(30,34),Vector2(60,46)))
  # Geographic outlines remain readable atop the continuous faction colors.
  if w.boundary.size()>2:
   var border=polygon(w.boundary);draw_polyline(border,Color("23393e"),3,true);draw_polyline(border,Color(0.86,0.9,0.84,0.65),1.4,true)
@@ -326,6 +351,19 @@ func _draw():
  if zoom>1.05:
   label_at("Potomac River",w.geo(-77.15,38.905),Color("c5f1fa"),14,true)
   label_at("Anacostia River",w.geo(-76.91,38.855),Color("c5f1fa"),14,true)
+ # Neutral local groups: name and defenders, where there is room.
+ if zoom>1.6:
+  for t in range(sim.tribes.size()):
+   if int(sim.tribes[t].cells)<=0:continue
+   var center:Vector2=w.tribes[t].center
+   if sim.tribe_at(w.hit(center))!=t:continue
+   if not Rect2(Vector2.ZERO,size).grow(-20).has_point(to_screen(center)):continue
+   var tsize=13 if zoom<3.5 else 15
+   var name_rect=Rect2(to_screen(center)-Vector2(80,tsize),Vector2(160,tsize*2+14))
+   if drawn_label_rects.any(func(r):return r.intersects(name_rect)):continue
+   label_at(sim.tribe_name(t),center,Color("ece6d3"),tsize)
+   label_at(short_text(int(sim.tribes[t].troops)),center+Vector2(0,(tsize+4)/sc),Color("c9c2ad"),tsize-2)
+   drawn_label_rects.append(name_rect)
  if zoom>1.35:
   for town in w.PLACE_LABELS+(w.MORE_LABELS if zoom>2.2 else []):
    var point=w.geo(float(town[1]),float(town[2]))
@@ -347,6 +385,10 @@ func _draw():
   else:draw_circle(source,3,Color(col,.75))
  if selected>=0 and selected<w.sectors.size() and tool=="inspect":
   draw_arc(to_screen(w.sectors[selected].center),10,0,TAU,24,Color("fff0bf"),1.5,true)
+ draw_hint()
+ draw_rect(bounds,Color("6b877e"),false,1.5)
+func prepare_hint():
+ var w=sim.world
  # Preview precise drop validity, both for drag-and-drop and click placement.
  var preview_kind=drop_type if building_drag_active else tool
  var preview_pos=drop_position if building_drag_active else w.sectors[hovered].center if hovered>=0 else Vector2.INF
@@ -370,7 +412,10 @@ func _draw():
     # Nation card: who they are, how strong, and what a click does.
     var status={"war":"AT WAR","accord":"ALLY"}.get(str(sim.relations[0][n].status),"NEUTRAL")
     map_hint(["%s · %s" % [sim.factions[n].name,status],"Soldiers %s · Land %.1f%%" % [short_text(sim.total_soldiers(n)),sim.territory_percent(n)],("Click: "+hint) if valid else hint],pos,valid)
-   else:map_hint([hint],pos,valid)
+   else:
+    var t=sim.tribe_at(hovered)
+    if t>=0:map_hint(["%s · NEUTRAL" % sim.tribe_name(t),"Defenders %s · +%d per point" % [short_text(int(sim.tribes[t].troops)),sim.tribe_defense(t)],("Click: "+hint) if valid else hint],pos,valid)
+    else:map_hint([hint],pos,valid)
   elif not c.job.is_empty():
    map_hint([sim.BUILDINGS[c.job.kind].name+" · constructing","%d days left" % maxi(0,int(c.job.end)-sim.day)],pos)
   elif n>=0 and sim.factions[n].hq==hovered:
@@ -378,4 +423,4 @@ func _draw():
   elif not c.buildings.is_empty() and n>=0:
    var kind=str(c.buildings[0])
    map_hint(["HQ · "+sim.BUILDINGS[kind].name if sim.factions[n].hq==hovered else sim.BUILDINGS[kind].name,sim.BUILDINGS[kind].short],pos)
- draw_rect(bounds,Color("6b877e"),false,1.5)
+

@@ -7,9 +7,9 @@ uniform vec2 grid_size = vec2(448.0,284.0);
 uniform vec2 display_size = vec2(1000.0,620.0);
 uniform vec2 map_km = vec2(80.5,51.0);
 // Built-up areas (uv.x, uv.y, radius km, density) and parks (uv.x, uv.y, half-size km x/y).
-uniform vec4 towns[48];
+uniform vec4 towns[64];
 uniform int town_count = 0;
-uniform vec4 parks[24];
+uniform vec4 parks[32];
 uniform int park_count = 0;
 uniform float tint = 0.7;
 
@@ -46,7 +46,7 @@ vec3 land_cover(vec2 uv){
  float jitter=vnoise(g*0.35)*0.25;
  float street=max(step(0.84,fract(g.x+jitter)),step(0.84,fract(g.y-jitter)));
  street*=smoothstep(10.0,26.0,px_per_km);
- vec3 roofs=mix(vec3(0.33,0.33,0.33),vec3(0.46,0.44,0.40),hash(floor(g*2.0)));
+ vec3 roofs=mix(vec3(0.33,0.33,0.33),vec3(0.46,0.44,0.40),vnoise(g*1.6));
  vec3 city=mix(mix(vec3(0.38,0.37,0.35),roofs,smoothstep(6.0,20.0,px_per_km)),vec3(0.52,0.50,0.46),street*0.22);
  c=mix(c,city,urban*0.9);
  float park=0.0;
@@ -56,35 +56,70 @@ vec3 land_cover(vec2 uv){
   park=max(park,1.0-smoothstep(0.65,1.05,length(d)+(vnoise(km*1.3)-0.5)*0.25));
  }
  c=mix(c,vec3(0.09,0.21,0.11)+vec3(0.03)*vnoise(km*3.0),park*0.92);
- return c*(0.92+0.16*fbm(km*1.9));
+ return c*(0.95+0.08*fbm(km*1.9));
 }
-vec2 boundary_uv(vec2 uv) {
- // Rounded interpolation band across ownership samples softens visible stair steps while retaining clear borders.
- vec2 cell = uv * grid_size - vec2(0.5);
- vec2 band = clamp(grid_size / max(display_size, vec2(1.0))*1.2, vec2(0.27), vec2(0.49));
- vec2 sub = smoothstep(vec2(0.5)-band,vec2(0.5)+band,fract(cell));
- return (floor(cell)+sub+vec2(0.5))/grid_size;
+// Pick the ownership label with the largest smoothed weight among the 3x3
+// nearest grid points (quadratic B-spline weights). This turns the coarse
+// ownership grid into smooth, rounded, resolution-independent contours.
+void classify(vec4 col[9], float w[9], out vec4 top, out vec4 sec, out float margin){
+ float best=-1.0; int bi=0;
+ for(int i=0;i<9;i++){
+  if(w[i]<=0.0) continue;
+  float sum=0.0;
+  for(int j=0;j<9;j++){ if(distance(col[i],col[j])<0.004) sum+=w[j]; }
+  if(sum>best){best=sum;bi=i;}
+ }
+ top=col[bi];sec=top;
+ float second=0.0;
+ for(int i=0;i<9;i++){
+  if(w[i]<=0.0 || distance(col[i],top)<0.004) continue;
+  float sum=0.0;
+  for(int j=0;j<9;j++){ if(distance(col[i],col[j])<0.004) sum+=w[j]; }
+  if(sum>second){second=sum;sec=col[i];}
+ }
+ margin=best-second;
+}
+vec3 paint(vec4 top, vec4 sec, float px, vec3 ground){
+ // Owned land gets the faction color over the terrain; neutral land is slightly muted.
+ vec3 land = top.a>0.5 ? mix(ground, top.rgb, tint) : mix(ground, vec3(0.60,0.60,0.55), 0.16);
+ if (top.a<0.5 && sec.a<0.5){
+  // Border between two neutral local groups: thin, soft gray.
+  float edge = 1.0-smoothstep(0.8,1.8,px);
+  return mix(land, vec3(0.84,0.82,0.74), edge*0.7);
+ }
+ vec4 side = top.a>0.5 ? top : sec;
+ // Bold outline a little brighter than the fill, like a clean political map.
+ vec3 ink = clamp(side.rgb*1.15+vec3(0.08),0.0,1.0);
+ float edge = 1.0-smoothstep(1.3,2.5,px);
+ return mix(land, ink, edge);
 }
 void fragment() {
  float t = smoothstep(0.0,1.0,transition);
- vec4 own = mix(texture(previous_map,boundary_uv(UV)),texture(TEXTURE,boundary_uv(UV)),t);
  vec3 ground = land_cover(UV);
- // Owned land is tinted with the faction color so the terrain still shows through.
- vec3 land = mix(ground, own.rgb, own.a*tint);
- // Thin, antialiased borders derived from ownership colors directly on the GPU.
- vec2 step_size = min(vec2(0.55)/grid_size,vec2(2.1)/display_size);
- vec4 e = mix(texture(previous_map,boundary_uv(UV+vec2(step_size.x,0.0))),texture(TEXTURE,boundary_uv(UV+vec2(step_size.x,0.0))),t);
- vec4 w = mix(texture(previous_map,boundary_uv(UV-vec2(step_size.x,0.0))),texture(TEXTURE,boundary_uv(UV-vec2(step_size.x,0.0))),t);
- vec4 n = mix(texture(previous_map,boundary_uv(UV+vec2(0.0,step_size.y))),texture(TEXTURE,boundary_uv(UV+vec2(0.0,step_size.y))),t);
- vec4 s = mix(texture(previous_map,boundary_uv(UV-vec2(0.0,step_size.y))),texture(TEXTURE,boundary_uv(UV-vec2(0.0,step_size.y))),t);
- float edge = smoothstep(0.016,0.14,max(length(e-w),length(n-s)));
- // The border takes the color of the owned side, also on the neutral side of the line.
- vec4 side = own;
- if (side.a < 0.5) {
-  side = e.a > side.a ? e : side; side = w.a > side.a ? w : side;
-  side = n.a > side.a ? n : side; side = s.a > side.a ? s : side;
+ vec2 cell = UV*grid_size-vec2(0.5);
+ vec2 c0 = floor(cell+vec2(0.5));
+ vec2 d = cell-c0;
+ vec3 wx = vec3(0.5*(0.5-d.x)*(0.5-d.x), 0.75-d.x*d.x, 0.5*(0.5+d.x)*(0.5+d.x));
+ vec3 wy = vec3(0.5*(0.5-d.y)*(0.5-d.y), 0.75-d.y*d.y, 0.5*(0.5+d.y)*(0.5+d.y));
+ ivec2 hi = ivec2(grid_size)-ivec2(1);
+ vec4 now_c[9]; vec4 old_c[9]; float w[9];
+ for(int j=0;j<3;j++){
+  for(int i=0;i<3;i++){
+   ivec2 p = clamp(ivec2(c0)+ivec2(i-1,j-1),ivec2(0),hi);
+   int k = j*3+i;
+   now_c[k] = texelFetch(TEXTURE,p,0);
+   old_c[k] = texelFetch(previous_map,p,0);
+   w[k] = wx[i]*wy[j];
+  }
  }
- // Bold outline a little brighter than the fill, like a clean political map.
- vec3 ink = clamp(side.rgb*1.15+vec3(0.08),0.0,1.0);
- COLOR = vec4(mix(land,ink,edge),1.0);
+ vec4 top; vec4 sec; float margin;
+ classify(now_c,w,top,sec,margin);
+ vec4 ptop; vec4 psec; float pmargin;
+ classify(old_c,w,ptop,psec,pmargin);
+ // Distance to the border in screen pixels, from how fast the margin changes.
+ float px = margin/max(fwidth(margin),1e-4);
+ float ppx = pmargin/max(fwidth(pmargin),1e-4);
+ vec3 now = paint(top,sec,px,ground);
+ vec3 before = paint(ptop,psec,ppx,ground);
+ COLOR = vec4(mix(before,now,t),1.0);
 }
