@@ -43,7 +43,16 @@ func run():
  print("Terrain bounds ",main.map_view.terrain.get_global_rect())
  if main.map_view.size.y<350 or main.right_panel.get_global_rect().end.x>main.size.x+1:
   printerr("FAIL: gameplay layout outside window");quit(1);return
+ var bar_rect=main.command_bar.get_global_rect()
+ print("Bottom bar ",bar_rect)
+ if bar_rect.position.x<0 or bar_rect.end.x>main.size.x+1:
+  printerr("FAIL: bottom bar wider than the window");quit(1);return
  await capture("fit.png")
+ main.sim.factions[0].funds=30000
+ main.toggle_shop();main.refresh()
+ await create_timer(0.4).timeout
+ await capture("shop.png")
+ main.toggle_shop()
  main.map_view.zoom_by(2.8,main.map_view.to_screen(world.sectors[hq].center))
  await create_timer(0.8).timeout
  await capture("zoom.png")

@@ -58,7 +58,7 @@ func run():
  for dif in range(4):
   for seed_number in range(2):
    var s=Sim.new();s.reset("Test","63c9b1",dif,false,seed_number+100);s.establish(0,0)
-   for d in range(130):
+   for d in range(Sim.CAMPAIGN_LIMIT+5):
     if s.pending_decision>=0:s.answer_decision(d%2==0)
     if not s.ending.is_empty():break
     s.tick()
@@ -67,6 +67,43 @@ func run():
    check(s.factions[1].actions>0,"AI active")
    check(s.factions.slice(1).filter(func(f):return int(f.decision_index)>=3).size()>=4,"AI answers the same decisions")
    check(s.cells.filter(func(c):return c.owner>=0).size()>100,"AI expansion")
+ # v0.9 shop items and new buildings.
+ var ws=Sim.new();ws.reset("Shop test","63c9b1",1,true,57);ws.establish(0,0)
+ check(Sim.WEAPON_ORDER.size()==8 and Sim.PLAYABLE_BUILDINGS.has("port") and Sim.PLAYABLE_BUILDINGS.has("airfield"),"eight shop items and the new buildings")
+ check(ws.weapon_issue(0,"artillery").contains("Rocket Battery"),"artillery needs a Rocket Battery")
+ check(ws.weapon_issue(0,"airstrike").contains("Airfield"),"air strike needs an Airfield")
+ ws.factions[0].funds=100000
+ var shop_troops=ws.total_soldiers(0);var reinforce_price=ws.weapon_cost(0,"reinforce")
+ check(ws.use_weapon(0,"reinforce") and ws.total_soldiers(0)>shop_troops,"reinforcements add soldiers")
+ check(ws.weapon_cost(0,"reinforce")>reinforce_price,"reinforcements get pricier")
+ var rival_cell=-1
+ for c in range(ws.cells.size()):
+  if int(ws.cells[c].owner)==1 and int(ws.factions[1].hq)!=c:rival_cell=c;break
+ check(rival_cell>=0,"rival land to aim at")
+ ws.day=ws.OPENING_TRUCE+1
+ check(ws.weapon_issue(0,"jammer",rival_cell).is_empty(),"jammer usable on a rival")
+ check(ws.use_weapon(0,"jammer",rival_cell) and int(ws.factions[1].jammed_until)>ws.day,"jammer jams the rival")
+ check(not ws.start_front(1,ws.border(1,-1)[0] if not ws.border(1,-1).is_empty() else 0,50),"jammed nations can't attack")
+ var hq0=int(ws.factions[0].hq)
+ ws.cells[hq0].buildings.append("battery")
+ ws.facility_points[hq0]=true
+ check(ws.building_count(0,"battery")>=1 and ws.weapon_issue(0,"artillery",rival_cell).is_empty(),"battery unlocks artillery")
+ ws.factions[1].troops=5000
+ var rival_before=int(ws.factions[1].troops)
+ check(ws.use_weapon(0,"artillery",rival_cell) and int(ws.factions[1].troops)<rival_before,"artillery costs the target soldiers")
+ check(ws.relations[0][1].status=="war","a strike starts a war")
+ check(ws.intercept_chance(1,rival_cell)==0.0,"no air defense, no interception")
+ ws.cells[rival_cell].buildings.append("airdefense")
+ ws.facility_points[rival_cell]=true
+ check(absf(ws.intercept_chance(1,rival_cell)-0.4)<0.01,"air defense can shoot strikes down")
+ check(ws.weapon_issue(0,"kinetic",ws.cells.size()-1)!="","can't aim at empty land")
+ var shop_save=Sim.new()
+ check(shop_save.restore(JSON.parse_string(JSON.stringify(ws.snapshot()))) and int(shop_save.factions[0].weapon_uses.get("reinforce",0))==1,"shop use counts saved")
+ var coast=-1;var inland=-1
+ for c in range(0,ws.cells.size(),97):
+  if coast<0 and ws.world.near_water(c,2.5):coast=c
+  if inland<0 and not ws.world.near_water(c,6.0):inland=c
+ check(coast>=0 and inland>=0,"some land is by the water and some is not")
  var ftest=Sim.new();ftest.reset("Front test","63c9b1",1,true,31);ftest.establish(0,0)
  var money=int(ftest.factions[0].funds)
  var reserve=ftest.available_troops(0)
@@ -375,7 +412,7 @@ func run():
  for t in ["sector","government","buildings","diplomacy","log"]:
   main.set_tab(t)
   await process_frame
- check(main.funds_label.text.begins_with("DOLLARS  $") and main.troop_label.text.begins_with("SOLDIERS"),"new resource labels")
+ check(main.funds_label.text.begins_with("$") and main.troop_label.text.contains(" / "),"new resource labels")
  check(main.troop_label.text.contains(main.short_number(main.sim.total_soldiers(0))+" / "+main.short_number(main.sim.troop_capacity(0))),"prominent total soldiers / max")
  check(main.troop_detail.text.contains("Ready") and main.troop_detail.text.contains("Fighting") and main.troop_label.get_theme_font_size("font_size")>=18,"readable soldier breakdown")
  check(main.troop_bar.max_value==main.sim.troop_capacity(0),"live capacity bar")
@@ -394,10 +431,10 @@ func run():
  map_view.zoom_by(0.001,anchor)
  check(map_view.zoom_target<1.0,"zoom out past the whole map")
  map_view.fit()
- check(main.build_cards.size()==3,"only three simple buildings in the palette")
+ check(main.build_cards.size()==Sim.PLAYABLE_BUILDINGS.size() and Sim.PLAYABLE_BUILDINGS.size()==9,"nine buildings in the bottom bar")
  check(not "influence_label" in main,"no influence counter")
  for kind in main.sim.PLAYABLE_BUILDINGS:
-  check(main.build_cards[kind].text.contains("$") and main.build_cards[kind].tooltip_text.contains(main.sim.BUILDINGS[kind].short),"building card shows cost and effect "+kind)
+  check(main.build_cards[kind].cost_text.begins_with("$") and main.build_cards[kind].hotkey!="" and main.build_cards[kind].tooltip_text.contains(main.sim.BUILDINGS[kind].short),"building card shows cost and effect "+kind)
  main.sim.day=7;main.sim.tick();main.refresh()
  check(main.decision_panel.visible and main.decision_box.get_child_count()>3,"decision pops up on the map")
  main.sim.factions[0].funds=5000;main.refresh()
@@ -407,6 +444,11 @@ func run():
  await process_frame
  main.show_building_guide()
  check(main.tab=="buildings" and main.right_panel.visible,"building guide available")
+ check(main.shop_cards.size()==main.sim.WEAPON_ORDER.size(),"shop lists every item")
+ main.toggle_shop()
+ check(main.shop_panel.visible,"shop opens")
+ main.toggle_shop()
+ check(main.short_number(16700)=="16.7K" and main.short_number(9500)=="9.5K" and main.short_number(147000)=="147K","uppercase short numbers")
  main.set_speed(2)
  check(main.speed==2,"UI speed control")
  check(main.map_panel.size.x>main.right_panel.size.x,"map-first layout")
@@ -414,10 +456,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.8.1"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.8.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.9.1"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.9.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.8.1"
+ var tag="v0.9.1"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -435,17 +477,17 @@ func run():
  archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
  var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
  var sha=FileAccess.get_sha256(fixture)
- var manifest={"schema":1,"tag":"v0.8.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ var manifest={"schema":1,"tag":"v0.9.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
  check(u.parse_manifest(manifest),"valid compressed manifest")
  check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
- check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.8.1/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.9.1/"+u.PACKAGE,"package uses fixed trusted URL")
  check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
  check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
  check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
  check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
  manifest.package.name="../evil.zip"
  check(not u.parse_manifest(manifest),"reject unexpected package path")
- manifest.package.name=u.PACKAGE;manifest.tag="v0.8.0"
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.9.0"
  check(not u.parse_manifest(manifest),"reject current version manifest")
  var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
  check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")

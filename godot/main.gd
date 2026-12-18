@@ -45,8 +45,8 @@ var expand_accumulator=0.0
 var hud_accumulator=0.0
 const EXPANSION_PULSE=0.075
 const DAY_DURATION=6.0
-const SAVE_PATH="user://tld_save_v080.json"
-const OLDER_SAVES=["user://tld_save_v070.json","user://tld_save_v061.json","user://tld_save_v060.json","user://tld_save_v050.json","user://tld_save_v044.json","user://tld_save_v042.json","user://tld_save_v04.json","user://tld_save_v03.json"]
+const SAVE_PATH="user://tld_save_v090.json"
+const OLDER_SAVES=["user://tld_save_v080.json","user://tld_save_v070.json","user://tld_save_v061.json","user://tld_save_v060.json","user://tld_save_v050.json","user://tld_save_v044.json","user://tld_save_v042.json","user://tld_save_v04.json","user://tld_save_v03.json"]
 var updater
 var update_button:Button
 var update_status:Label
@@ -142,11 +142,11 @@ func float_panel(parent:Control,preset:int,offset:Vector2)->PanelContainer:
  if preset in [Control.PRESET_BOTTOM_LEFT,Control.PRESET_BOTTOM_RIGHT,Control.PRESET_CENTER_BOTTOM]:p.grow_vertical=Control.GROW_DIRECTION_BEGIN
  return p
 func short_number(value:int)->String:
- # 950 · 9.5k · 147k · 1.2M, like a quick-glance HUD.
+ # 950 · 9.5K · 147K · 1.2M, like a quick-glance HUD.
  var v=absi(value);var sign_text="-" if value<0 else ""
  if v<1000:return sign_text+str(v)
- if v<10000:return sign_text+("%.1fk" % (v/1000.0)).replace(".0k","k")
- if v<1000000:return sign_text+"%dk" % (v/1000)
+ if v<100000:return sign_text+("%.1fK" % (v/1000.0)).replace(".0K","K")
+ if v<1000000:return sign_text+"%dK" % (v/1000)
  return sign_text+("%.1fM" % (v/1000000.0)).replace(".0M","M")
 func _ready():
  theme=theme_make()
@@ -154,38 +154,96 @@ func _ready():
  sim.reset("Capital Republic",colors[0],1,false,Time.get_ticks_msec())
  # v0.7: the map fills the window; everything else floats over it in small boxes.
  map_panel=PanelContainer.new();map_panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new());map_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);add_child(map_panel)
- map_view=StrategyMap.new();map_view.sim=sim;map_view.font=ui_font;map_view.custom_minimum_size=Vector2(350,350);map_panel.add_child(map_view);map_view.sector_clicked.connect(on_sector);map_view.building_placed.connect(on_building_placed)
+ map_view=StrategyMap.new();map_view.sim=sim;map_view.font=ui_font;map_view.custom_minimum_size=Vector2(350,350);map_panel.add_child(map_view);map_view.sector_clicked.connect(on_sector);map_view.building_placed.connect(on_building_placed);map_view.sector_right_clicked.connect(on_sector_right)
  var hud=Control.new();hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);hud.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(hud)
- # Top left: game clock, speed and menu.
- var clock=float_panel(hud,Control.PRESET_TOP_LEFT,Vector2(10,10))
- var clock_box=vbox(clock,4)
+ build_hud(hud)
+ set_commit(sim.commit_percent)
+ refresh()
+ show_setup()
+ updater=Updater.new();add_child(updater);updater.changed.connect(update_changed);updater.call_deferred("check")
+const COMMIT_STEPS=[10,25,35,50,75]
+const HudIcon = preload("res://hud_icon.gd")
+var shop_panel:PanelContainer
+var shop_cards={}
+var player_swatch:ColorRect
+var player_name_label:Label
+var player_share_label:Label
+var attack_pct_label:Label
+var attack_info_label:Label
+var commit_marker:ColorRect
+var rank_button:Button
+var nations_panel:PanelContainer
+var front_head:Label
+var orders_panel:PanelContainer
+var goal_marker:ColorRect
+var leader_label:Label
+var tips_panel:PanelContainer
+var command_bar:PanelContainer
+func header(parent:Node,txt:String,col:String="8fa6ab")->Label:
+ var l=lbl(txt,11,col);l.add_theme_font_override("font",ui_font_bold);parent.add_child(l);return l
+func big(parent:Node,txt:String,size_px:int,col:String)->Label:
+ var l=lbl(txt,size_px,col);l.add_theme_font_override("font",ui_font_bold);parent.add_child(l);return l
+func slim_bar(parent:Node,fill_col:String,height:int=6)->ProgressBar:
+ var b=ProgressBar.new();b.show_percentage=false;b.custom_minimum_size.y=height
+ var f=style(fill_col,fill_col,3);f.content_margin_top=0;f.content_margin_bottom=0
+ var g=style("22323b","22323b",3);g.content_margin_top=0;g.content_margin_bottom=0
+ b.add_theme_stylebox_override("fill",f);b.add_theme_stylebox_override("background",g);parent.add_child(b);return b
+func bar_marker(bar:Control,col:String)->ColorRect:
+ # A thin gold tick drawn on top of a bar (attack size, win goal).
+ var m=ColorRect.new();m.color=Color(col);m.mouse_filter=Control.MOUSE_FILTER_IGNORE;m.custom_minimum_size=Vector2(3,0)
+ m.anchor_top=0;m.anchor_bottom=1;m.offset_top=-3;m.offset_bottom=3;m.offset_left=-1;m.offset_right=2;bar.add_child(m);return m
+func place_marker(m:ColorRect,fraction:float):
+ m.anchor_left=clampf(fraction,0,1);m.anchor_right=m.anchor_left;m.offset_left=-1;m.offset_right=2
+func vline(parent:Node):
+ var v=VSeparator.new();v.add_theme_constant_override("separation",6);parent.add_child(v)
+func build_hud(hud:Control):
+ # ---- Top left: truce timer, map-control race, clock and menu.
+ var clock=float_panel(hud,Control.PRESET_TOP_LEFT,Vector2(10,10));clock.custom_minimum_size.x=330
+ var clock_box=vbox(clock,5)
  var title_row=hbox(clock_box,10)
- title_row.add_child(lbl("THE LAST DOCTRINE",16,"ecd5ab"))
- day_label=lbl("DAY 01",16,"e6e8df");title_row.add_child(day_label)
- truce_label=lbl("TRUCE",13,"a2b6bb");title_row.add_child(truce_label)
+ header(title_row,"THE LAST DOCTRINE","e2c696")
+ var spacer=Control.new();spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title_row.add_child(spacer)
+ day_label=big(title_row,"DAY 01",14,"e6e8df")
+ truce_label=big(clock_box,"TRUCE",15,"9fd8ff")
+ truce_label.tooltip_text="Nobody can attack another nation until the truce ends. Spread into empty land while it lasts."
+ header(clock_box,"MAP CONTROL")
+ goal_bar=slim_bar(clock_box,"63c9b1",10);goal_bar.max_value=100
+ goal_marker=bar_marker(goal_bar,"e7bd78");place_marker(goal_marker,0.5)
+ goal_bar.tooltip_text="Hold half the map (gold line) to win."
+ var race=hbox(clock_box,8)
+ goal_text_label=lbl("You 0%",13,"dfeae6");race.add_child(goal_text_label)
+ var race_fill=Control.new();race_fill.size_flags_horizontal=Control.SIZE_EXPAND_FILL;race.add_child(race_fill)
+ header(race,"GOAL 50%","e7bd78")
+ leader_label=lbl("",13,"f0cd84");clock_box.add_child(leader_label)
  var speed_row=hbox(clock_box,4)
- for s in [0,1,2,4]:
-  var b=small_button(speed_row,"Ⅱ" if s==0 else "%d×" % s,func():set_speed(s));speed_buttons.append(b)
- speed_row.add_child(VSeparator.new())
- small_button(speed_row,"Save",save_game);small_button(speed_row,"Load",load_game);small_button(speed_row,"New",show_setup)
- update_button=small_button(speed_row,"Updates",show_updates)
- sound_button=small_button(speed_row,"SFX On" if sound.enabled else "SFX Off",toggle_sound)
- mode_label=lbl("Found your nation",13,"b9cbc6");clock_box.add_child(mode_label)
- # Goal bar: how close you are to winning (50% of the map).
- goal_text_label=lbl("GOAL 50% of the map",12,"c6dad9");clock_box.add_child(goal_text_label)
- goal_bar=ProgressBar.new();goal_bar.max_value=50;goal_bar.show_percentage=false;goal_bar.custom_minimum_size=Vector2(0,8);clock_box.add_child(goal_bar)
- # Top right: ranking, your attacks, incoming offers.
- var board=float_panel(hud,Control.PRESET_TOP_RIGHT,Vector2(-10,10));board.custom_minimum_size.x=300
- var board_box=vbox(board,3)
- board_box.add_child(lbl("NATIONS",13,"e2c696"))
- nations_box=vbox(board_box,1)
- board_box.add_child(lbl("YOUR ATTACKS",13,"e2c696"))
+ for sp in [0,1,2,4]:
+  var b=small_button(speed_row,"Ⅱ" if sp==0 else "%d×" % sp,func():set_speed(sp));speed_buttons.append(b);b.custom_minimum_size.x=34
+ var menu=MenuButton.new();menu.text="☰ Menu";menu.flat=false;menu.add_theme_font_size_override("font_size",13);menu.custom_minimum_size.y=28;speed_row.add_child(menu)
+ var pop=menu.get_popup()
+ for item in ["Save game","Load game","New game","Alliances","Economy","Building guide","Game log","Send feedback","Check for updates"]:pop.add_item(item)
+ pop.id_pressed.connect(menu_pick)
+ sound_button=small_button(speed_row,"♪ On" if sound.enabled else "♪ Off",toggle_sound)
+ update_button=small_button(speed_row,"Updates",show_updates);update_button.visible=false
+ mode_label=lbl("Found your nation",12,"9fb3b9");clock_box.add_child(mode_label)
+ # ---- Top right: rank pill; the full list opens on click. Attacks and offers appear under it.
+ var right_col=VBoxContainer.new();right_col.add_theme_constant_override("separation",6);right_col.mouse_filter=Control.MOUSE_FILTER_IGNORE;hud.add_child(right_col)
+ right_col.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT);right_col.grow_horizontal=Control.GROW_DIRECTION_BEGIN;right_col.position+=Vector2(-10,10);right_col.custom_minimum_size.x=300
+ rank_button=Button.new();rank_button.text="#1 • 0%";rank_button.add_theme_font_override("font",ui_font_bold);rank_button.add_theme_font_size_override("font_size",16)
+ rank_button.add_theme_stylebox_override("normal",style("0e1920e8","e7bd78",16,8));rank_button.add_theme_stylebox_override("hover",style("1a2a34f0","ffd58f",16,8))
+ rank_button.size_flags_horizontal=Control.SIZE_SHRINK_END;rank_button.tooltip_text="Your rank and share of the map. Click to see every nation."
+ rank_button.pressed.connect(func():nations_panel.visible=not nations_panel.visible);right_col.add_child(rank_button)
+ nations_panel=PanelContainer.new();nations_panel.add_theme_stylebox_override("panel",style("0e1920e8","2a3e48",10,12));nations_panel.visible=false;right_col.add_child(nations_panel)
+ var nations_layout=vbox(nations_panel,3);header(nations_layout,"NATIONS  ·  click one to talk","e2c696")
+ nations_box=vbox(nations_layout,1)
+ orders_panel=PanelContainer.new();orders_panel.add_theme_stylebox_override("panel",style("0e1920e8","2a3e48",10,12));right_col.add_child(orders_panel)
+ var board_box=vbox(orders_panel,3)
+ front_head=header(board_box,"YOUR ATTACKS","e2c696")
  front_box=vbox(board_box,2)
  offer_box=vbox(board_box,3)
- # Right drawer: details, alliances, economy. Hidden until opened.
+ # ---- Right drawer: details, alliances, economy. Hidden until opened.
  right_panel=PanelContainer.new();right_panel.add_theme_stylebox_override("panel",style("0e1920f0","2a3e48",10,14));right_panel.clip_contents=true;hud.add_child(right_panel)
  right_panel.anchor_left=1;right_panel.anchor_right=1;right_panel.anchor_top=0;right_panel.anchor_bottom=1
- right_panel.grow_horizontal=Control.GROW_DIRECTION_BEGIN;right_panel.offset_left=-350;right_panel.offset_right=-10;right_panel.offset_top=400;right_panel.offset_bottom=-205
+ right_panel.grow_horizontal=Control.GROW_DIRECTION_BEGIN;right_panel.offset_left=-360;right_panel.offset_right=-10;right_panel.offset_top=60;right_panel.offset_bottom=-150
  right_panel.visible=false
  var right_layout=vbox(right_panel,6)
  var navigation=hbox(right_layout,4)
@@ -196,80 +254,139 @@ func _ready():
  var close=small_button(navigation,"✕",toggle_sidebar);close.tooltip_text="Close panel"
  right_scroll=ScrollContainer.new();right_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;right_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;right_layout.add_child(right_scroll)
  right_box=vbox(right_scroll,8);right_box.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- # Bottom left: news feed.
- var news=float_panel(hud,Control.PRESET_BOTTOM_LEFT,Vector2(10,-150));news.custom_minimum_size.x=400
- news.grow_vertical=Control.GROW_DIRECTION_BEGIN
- var news_box=vbox(news,2)
- var news_head=hbox(news_box,6);news_head.add_child(lbl("NEWS",13,"e2c696"))
- var news_fill=Control.new();news_fill.size_flags_horizontal=Control.SIZE_EXPAND_FILL;news_head.add_child(news_fill)
- small_button(news_head,"Full log",func():right_panel.visible=true;set_tab("log"))
- small_button(news_head,"Feedback",export_feedback)
- feed=lbl("",13,"d6e9e5");feed.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;feed.custom_minimum_size.x=380;news_box.add_child(feed)
- # Bottom right: zoom.
- var zoom=float_panel(hud,Control.PRESET_BOTTOM_RIGHT,Vector2(-10,-150));zoom.grow_horizontal=Control.GROW_DIRECTION_BEGIN;zoom.grow_vertical=Control.GROW_DIRECTION_BEGIN
- var zoom_row=hbox(zoom,4)
- small_button(zoom_row,"Command [C]",func():set_tool("expand"))
- small_button(zoom_row,"Inspect [I]",func():set_tool("inspect"))
- small_button(zoom_row,"−",func():map_view.zoom_by(0.8,map_view.size/2))
- small_button(zoom_row,"+",func():map_view.zoom_by(1.25,map_view.size/2))
- small_button(zoom_row,"Fit",func():map_view.fit())
- # Bottom center: one thin command bar.
- var bar_panel=float_panel(hud,Control.PRESET_CENTER_BOTTOM,Vector2(0,-10));bar_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;bar_panel.grow_vertical=Control.GROW_DIRECTION_BEGIN
- var bar=vbox(bar_panel,4)
- var tips=vbox(bar,2)
- notice=lbl("Click empty land to found your nation.",14,"d1e4df");notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;notice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;notice.custom_minimum_size.x=200;tips.add_child(notice)
- build_info_label=lbl("",13,"cfe5dc");build_info_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;build_info_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;build_info_label.custom_minimum_size.x=200;tips.add_child(build_info_label)
- var command=hbox(bar,14)
- var force=vbox(command,1);force.custom_minimum_size.x=220
- troop_label=lbl("SOLDIERS 0 / 0",20,"e7fff2");force.add_child(troop_label)
- troop_bar=ProgressBar.new();troop_bar.show_percentage=false;troop_bar.custom_minimum_size.y=6
- var bar_fill=style("63c9b1","63c9b1",4);bar_fill.content_margin_top=2;bar_fill.content_margin_bottom=2
- var bar_bg=style("22323b","22323b",4);bar_bg.content_margin_top=2;bar_bg.content_margin_bottom=2
- troop_bar.add_theme_stylebox_override("fill",bar_fill);troop_bar.add_theme_stylebox_override("background",bar_bg);force.add_child(troop_bar)
- troop_detail=lbl("Available 0 · Deployed 0",13,"c0e9d6");force.add_child(troop_detail)
- command.add_child(VSeparator.new())
- var orders=vbox(command,2)
- orders.add_child(lbl("ATTACK WITH",12,"c6dad9"))
+ # ---- Bottom: one full-width command bar.
+ var bar_panel=PanelContainer.new();bar_panel.add_theme_stylebox_override("panel",style("0b151cf2","2a3e48",12,14));hud.add_child(bar_panel);command_bar=bar_panel
+ bar_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM);bar_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;bar_panel.grow_vertical=Control.GROW_DIRECTION_BEGIN;bar_panel.position.y-=8
+ var command=hbox(bar_panel,5)
+ # Player.
+ var who=vbox(command,3);who.custom_minimum_size.x=96
+ var who_row=hbox(who,6)
+ player_swatch=ColorRect.new();player_swatch.custom_minimum_size=Vector2(14,14);player_swatch.size_flags_vertical=Control.SIZE_SHRINK_CENTER;who_row.add_child(player_swatch)
+ player_name_label=big(who_row,"Your nation",14,"eef3ef");player_name_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;player_name_label.custom_minimum_size.x=74;player_name_label.clip_text=true
+ player_share_label=lbl("0% of the map",12,"a9bfc0");who.add_child(player_share_label)
+ vline(command)
+ # Soldiers.
+ var force=vbox(command,2);force.custom_minimum_size.x=150
+ header(force,"SOLDIERS")
+ troop_label=big(force,"0 / 0",22,"7ef0b6")
+ troop_bar=slim_bar(force,"63c9b1",7)
+ commit_marker=bar_marker(troop_bar,"e7bd78")
+ troop_detail=lbl("Ready 0 · Fighting 0",11,"a9d9c4");force.add_child(troop_detail)
+ vline(command)
+ # Attack size.
+ var orders=vbox(command,3)
+ var attack_head=hbox(orders,6);header(attack_head,"ATTACK");attack_pct_label=header(attack_head,"35%","e7bd78")
  var commit_controls=hbox(orders,3)
- for pct in [20,35,50,75,100]:
-  var b=small_button(commit_controls,str(pct)+"%",func():set_commit(pct));fraction_buttons.append(b);b.custom_minimum_size.x=40
- small_button(commit_controls,"Recall [Esc]",stop_expansion)
- command.add_child(VSeparator.new())
- var money=vbox(command,1);money.custom_minimum_size.x=150
- funds_label=lbl("DOLLARS  —",20,"ecd5ab");money.add_child(funds_label)
- income_label=lbl("+$0/s",13,"d8c79a");money.add_child(income_label)
- command.add_child(VSeparator.new())
- var construction=hbox(command,4)
+ for pct in COMMIT_STEPS:
+  var b=small_button(commit_controls,str(pct)+"%",func():set_commit(pct));fraction_buttons.append(b);b.custom_minimum_size.x=36
+ var recall=small_button(commit_controls,"✕",stop_expansion);recall.tooltip_text="Recall every attack [Esc]"
+ attack_info_label=lbl("",12,"a9bfc0");orders.add_child(attack_info_label)
+ vline(command)
+ # Dollars.
+ var money=vbox(command,2);money.custom_minimum_size.x=92
+ header(money,"DOLLARS")
+ funds_label=big(money,"$0",22,"f0cd84")
+ income_label=lbl("+$0/s",12,"d8c79a");money.add_child(income_label)
+ vline(command)
+ # Buildings 1-9.
+ var construction=hbox(command,3)
+ var i=0
  for kind in sim.PLAYABLE_BUILDINGS:
-  var k=kind
+  var k=kind;i+=1
   var card=BuildingCard.new()
-  card.kind=k;card.display_name=sim.BUILDINGS[k].name;card.marker=sim.BUILDINGS[k].icon
-  card.add_theme_font_size_override("font_size",13);card.custom_minimum_size=Vector2(88,50)
+  card.kind=k;card.display_name=sim.BUILDINGS[k].name;card.marker=sim.BUILDINGS[k].icon;card.hotkey=str(i);card.font_bold=ui_font_bold
+  card.custom_minimum_size=Vector2(52,72)
   card.pressed.connect(func():set_tool(k))
   card.mouse_entered.connect(func():hovered_building=k;refresh_build_info())
   card.mouse_exited.connect(func():hovered_building="";refresh_build_info())
   construction.add_child(card);build_cards[k]=card
- command.add_child(VSeparator.new())
- var menus=vbox(command,3)
- small_button(menus,"Alliances",func():right_panel.visible=true;set_tab("diplomacy"))
- small_button(menus,"Economy",func():right_panel.visible=true;set_tab("government"))
- # Story decisions pop up at the top center without pausing the game.
- decision_panel=PanelContainer.new();decision_panel.custom_minimum_size.x=420;decision_panel.add_theme_stylebox_override("panel",style("15242cf4","d9b06d",12,16));decision_panel.visible=false;hud.add_child(decision_panel)
- decision_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP);decision_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;decision_panel.offset_top=150
+ vline(command)
+ var shop_button=BuildingCard.new();shop_button.kind="shop";shop_button.item_type="menu";shop_button.display_name="Shop";shop_button.cost_text="SHOP";shop_button.font_bold=ui_font_bold
+ shop_button.accent=Color("8ff0a8");shop_button.custom_minimum_size=Vector2(62,72);shop_button.tooltip_text="Shop: strikes, jammers and reinforcements [B]"
+ shop_button.pressed.connect(toggle_shop);command.add_child(shop_button)
+ # ---- Shop: cards for every item, above the bar.
+ shop_panel=PanelContainer.new();shop_panel.add_theme_stylebox_override("panel",style("0b151cf4","3c5a4c",12,16));shop_panel.visible=false;hud.add_child(shop_panel)
+ shop_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM);shop_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;shop_panel.grow_vertical=Control.GROW_DIRECTION_BEGIN;shop_panel.position.y-=118
+ var shop_box=vbox(shop_panel,8)
+ var shop_head=hbox(shop_box,8);big(shop_head,"SHOP",18,"8ff0a8")
+ var shop_hint=lbl("Pick an item, then click a rival's land. Air Defense can shoot down air, sea and space strikes.",13,"a9bfc0");shop_head.add_child(shop_hint)
+ var shop_fill=Control.new();shop_fill.size_flags_horizontal=Control.SIZE_EXPAND_FILL;shop_head.add_child(shop_fill)
+ small_button(shop_head,"✕",toggle_shop)
+ var grid=GridContainer.new();grid.columns=4;grid.add_theme_constant_override("h_separation",8);grid.add_theme_constant_override("v_separation",8);shop_box.add_child(grid)
+ for kind in sim.WEAPON_ORDER:
+  var k=kind
+  var card=BuildingCard.new();card.kind=k;card.item_type="weapon";card.wide=true;card.font_bold=ui_font_bold
+  card.display_name=sim.WEAPONS[k].name;card.short_text=sim.WEAPONS[k].short;card.accent=Color("ffb070") if k!="reinforce" else Color("8ff0a8")
+  if k=="jammer":card.accent=Color("9fd8ff")
+  if k in ["satellite","kinetic"]:card.accent=Color("d6a4ff")
+  card.custom_minimum_size=Vector2(276,86);card.tooltip_text=sim.WEAPONS[k].detail
+  card.pressed.connect(func():pick_weapon(k))
+  grid.add_child(card);shop_cards[k]=card
+ # ---- Hints just above the bar.
+ tips_panel=float_panel(hud,Control.PRESET_CENTER_BOTTOM,Vector2(0,-104));tips_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;tips_panel.custom_minimum_size.x=560
+ tips_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ var tips=vbox(tips_panel,1)
+ notice=lbl("Click empty land to found your nation.",14,"d1e4df");notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;notice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;notice.custom_minimum_size.x=520;tips.add_child(notice)
+ build_info_label=lbl("",12,"cfe5dc");build_info_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;build_info_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;build_info_label.custom_minimum_size.x=520;tips.add_child(build_info_label)
+ # ---- Bottom left: news. Bottom right: zoom.
+ var news=float_panel(hud,Control.PRESET_BOTTOM_LEFT,Vector2(10,-104));news.custom_minimum_size.x=330;news.grow_vertical=Control.GROW_DIRECTION_BEGIN
+ news.mouse_filter=Control.MOUSE_FILTER_PASS
+ var news_box=vbox(news,2)
+ header(news_box,"NEWS","e2c696")
+ feed=lbl("",12,"d6e9e5");feed.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;feed.custom_minimum_size.x=310;news_box.add_child(feed)
+ var zoom=float_panel(hud,Control.PRESET_BOTTOM_RIGHT,Vector2(-10,-104));zoom.grow_horizontal=Control.GROW_DIRECTION_BEGIN;zoom.grow_vertical=Control.GROW_DIRECTION_BEGIN
+ var zoom_row=hbox(zoom,4)
+ var zoom_out=small_button(zoom_row,"−",func():map_view.zoom_by(0.8,map_view.size/2));zoom_out.custom_minimum_size.x=30
+ var zoom_in=small_button(zoom_row,"+",func():map_view.zoom_by(1.25,map_view.size/2));zoom_in.custom_minimum_size.x=30
+ small_button(zoom_row,"Fit",func():map_view.fit())
+ small_button(zoom_row,"Inspect",func():set_tool("inspect"))
+ # ---- Story decisions pop up at the top center without pausing the game.
+ decision_panel=PanelContainer.new();decision_panel.custom_minimum_size.x=440;decision_panel.add_theme_stylebox_override("panel",style("15242cf4","d9b06d",12,16));decision_panel.visible=false;hud.add_child(decision_panel)
+ decision_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP);decision_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;decision_panel.offset_top=24
  decision_box=vbox(decision_panel,8)
- set_commit(sim.commit_percent)
- refresh()
- show_setup()
- updater=Updater.new();add_child(updater);updater.changed.connect(update_changed);updater.call_deferred("check")
+ hud.move_child(shop_panel,-1) # The shop sits on top of the news and hints.
+func menu_pick(id:int):
+ match id:
+  0:save_game()
+  1:load_game()
+  2:show_setup()
+  3:right_panel.visible=true;set_tab("diplomacy")
+  4:right_panel.visible=true;set_tab("government")
+  5:show_building_guide()
+  6:right_panel.visible=true;set_tab("log")
+  7:export_feedback()
+  8:show_updates()
+func toggle_shop():
+ sound.cue("click")
+ shop_panel.visible=not shop_panel.visible
+ tips_panel.visible=not shop_panel.visible
+ if shop_panel.visible:refresh_shop()
+func pick_weapon(k:String):
+ if not sim.founded:notify("Found your nation first.",true);return
+ if k=="reinforce":
+  op_alliance(func():return sim.use_weapon(0,"reinforce"),"Reinforcements arrived.");return
+ var issue=sim.weapon_issue(0,k)
+ if issue.begins_with("Needs") or issue.begins_with("Need $") or issue.begins_with("Found"):notify(issue,true);return
+ shop_panel.visible=false;tips_panel.visible=true
+ set_tool("weapon:"+k)
+func refresh_shop():
+ for k in shop_cards:
+  var issue=sim.weapon_issue(0,k)
+  var ok=issue.is_empty() or issue.begins_with("Click") or issue.begins_with("Aim")
+  shop_cards[k].set_state("$"+format_number(sim.weapon_cost(0,k)),int(sim.factions[0].get("weapon_uses",{}).get(k,0)),ok,tool=="weapon:"+k)
+  shop_cards[k].tooltip_text=sim.WEAPONS[k].detail+("" if ok else "\n"+issue)
 func toggle_sound():
- sound_button.text="SFX On" if sound.toggle() else "SFX Off"
+ sound_button.text="♪ On" if sound.toggle() else "♪ Off"
  sound.cue("click")
 func toggle_sidebar():
  right_panel.visible=not right_panel.visible
 func set_commit(pct:int):
  sim.commit_percent=pct
  for i in range(fraction_buttons.size()):
-  fraction_buttons[i].modulate=Color("e7bd78") if [20,35,50,75,100][i]==pct else Color.WHITE
+  var on=COMMIT_STEPS[i]==pct
+  fraction_buttons[i].add_theme_stylebox_override("normal",style("e7bd78" if on else "1a2a34","e7bd78" if on else "33495300",7))
+  fraction_buttons[i].add_theme_color_override("font_color",Color("1a1408") if on else Color("e2ece9"))
+ if attack_pct_label!=null:attack_pct_label.text="%d%%" % pct
  refresh_resources()
 func refresh_orders():
  var owned_fronts=sim.player_fronts()
@@ -277,11 +394,12 @@ func refresh_orders():
  var signature=",".join(ids)
  if signature!=order_signature or front_box.get_child_count()==0:
   order_signature=signature;clear(front_box);front_labels.clear()
-  if owned_fronts.is_empty():front_box.add_child(lbl("None — click land to attack",13,"9fb3b9"))
   for f in owned_fronts:
    var row=hbox(front_box,5);var fid=int(f.id)
    var l=lbl("",13,"dcefeb");l.size_flags_horizontal=Control.SIZE_EXPAND_FILL;l.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;row.add_child(l);front_labels[fid]=l
    small_button(row,"Recall",func():sim.recall_front(fid);refresh();notify("Operation recalled."))
+ front_head.visible=not owned_fronts.is_empty()
+ orders_panel.visible=not owned_fronts.is_empty() or offer_box.get_child_count()>0
  for f in owned_fronts:
   var fid=int(f.id)
   if front_labels.has(fid):
@@ -296,6 +414,11 @@ func set_tool(k:String):
   notify("Found your nation first.",true);return
  sound.cue("click")
  tool=k;map_view.tool=k
+ if k.begins_with("weapon:"):
+  var wk=k.substr(7)
+  mode_label.text="Aiming: "+sim.WEAPONS[wk].name+"  ·  Esc to cancel"
+  notify("Click a rival's land to use %s ($%s). Esc cancels." % [sim.WEAPONS[wk].name,format_number(sim.weapon_cost(0,wk))])
+  refresh_build_info();map_view.queue_redraw();return
  mode_label.text="Mode: "+(sim.BUILDINGS[k].name if sim.BUILDINGS.has(k) else "Command" if k=="expand" else k.capitalize())
  notify("Click land to start a spreading wave. Your HQ remains the center of your nation." if k=="expand" else "Select open owned land for "+sim.BUILDINGS[k].name+"." if sim.BUILDINGS.has(k) else "Click an opposing border point." if k=="contest" else "Select a point to inspect it.")
  if sim.BUILDINGS.has(k):
@@ -354,10 +477,22 @@ func on_sector(id:int):
  elif tool=="contest":
   if sim.contest(0,id):sound.cue("alert");notify(sim.expansion_message)
   else:notify(sim.order_error if not sim.order_error.is_empty() else "Choose rival territory.",true)
+ elif tool.begins_with("weapon:"):
+  var wk=tool.substr(7)
+  if sim.use_weapon(0,wk,id):
+   sound.cue("alert");notify(sim.events[0].text if not sim.events.is_empty() else sim.WEAPONS[wk].name+" used.")
+   tool="expand";map_view.tool=tool;mode_label.text="Mode: Command"
+  else:notify(sim.order_error if not sim.order_error.is_empty() else sim.weapon_issue(0,wk,id),true)
  elif sim.BUILDINGS.has(tool):
   if sim.build(0,id,tool):complete_placement(id,tool);return
   else:notify(sim.build_issue(0,id,tool),true)
  tab="sector";refresh()
+func on_sector_right(id:int):
+ # Right-click a nation's land to open talks with it.
+ if not sim.founded or id<0:return
+ var n=int(sim.cells[id].owner)
+ if n>0:open_negotiation(n)
+ elif n<0 and sim.tribe_at(id)>=0:notify("%s is a neutral group. Attack it to take its land." % sim.tribe_name(sim.tribe_at(id)))
 func op(callback:Callable,success:String="Order accepted."):
  if not sim.founded or not sim.ending.is_empty():return
  var ok=callback.call()
@@ -367,28 +502,38 @@ func op(callback:Callable,success:String="Order accepted."):
 func refresh_soldiers():
  var cap=sim.troop_capacity(0);var total=sim.total_soldiers(0)
  var rate=sim.troop_regen(0)
- troop_label.text="SOLDIERS  %s / %s" % [short_number(total),short_number(cap)]
- troop_label.tooltip_text="Total recruited soldiers (available + deployed) / current capacity. Capacity grows with headquarters upgrades, settled territory, civic hubs, and garrisons."
- troop_detail.text="Ready %s  ·  Fighting %s  ·  %s" % [short_number(sim.available_troops(0)),short_number(sim.committed(0)),"Full" if total>=cap else "+"+short_number(roundi(rate/DAY_DURATION))+"/s"]
- troop_detail.tooltip_text="Only available soldiers can be committed. Recruitment pauses at capacity."
+ troop_label.text="%s / %s" % [short_number(total),short_number(cap)]
+ troop_label.tooltip_text="Soldiers you have (ready + fighting) / the most you can hold. Barracks, Bunkers and land raise the limit."
+ troop_detail.text="%s  ·  Ready %s  ·  Fighting %s" % ["Full" if total>=cap else "+"+short_number(roundi(rate/DAY_DURATION))+"/s",short_number(sim.available_troops(0)),short_number(sim.committed(0))]
+ troop_detail.tooltip_text="Only ready soldiers can be sent. Recruiting stops when you are full."
  troop_bar.max_value=maxi(1,cap);troop_bar.value=mini(cap,total)
  troop_bar.tooltip_text=troop_label.tooltip_text
+ if commit_marker!=null:place_marker(commit_marker,float(sim.available_troops(0))*sim.commit_percent/100.0/maxf(1.0,cap))
+ if attack_info_label!=null:
+  var ready=sim.available_troops(0);var send=roundi(ready*sim.commit_percent/100.0)
+  attack_info_label.text="Sends %s  ·  Defense %s" % [short_number(send),short_number(ready-send)]
 func refresh_money():
  var f=sim.factions[0];var inc=sim.income(0)
- funds_label.text="DOLLARS  $%s" % short_number(int(f.funds))
+ funds_label.text="$"+short_number(int(f.funds))
  income_label.text="+$%s/s  ·  +$%s/day" % [("%.1f" % (inc.funds/DAY_DURATION)).replace(".0",""),short_number(int(inc.funds))]
- funds_label.tooltip_text="Current dollars and daily income. Industry and headquarters upgrades raise income."
+ funds_label.tooltip_text="Your dollars. Industry and River Ports raise income."
 func refresh_resources():
  refresh_money()
  refresh_soldiers()
- truce_label.text="TRUCE  %d d" % (sim.OPENING_TRUCE+1-sim.day) if sim.day<=sim.OPENING_TRUCE else "BORDERS OPEN"
+ truce_label.text=("TRUCE  ·  %d days left" % (sim.OPENING_TRUCE+1-sim.day)) if sim.day<=sim.OPENING_TRUCE else "BORDERS OPEN"
+ truce_label.add_theme_color_override("font_color",Color("9fd8ff") if sim.day<=sim.OPENING_TRUCE else Color("f2a89a"))
+ var jam=int(sim.factions[0].get("jammed_until",-1))
+ if jam>=sim.day:truce_label.text+="  ·  JAMMED %dd" % (jam-sim.day+1)
+ player_swatch.color=Color(sim.factions[0].color)
+ player_name_label.text=sim.factions[0].name
+ player_share_label.text="%.2f%% of the map" % sim.territory_percent(0) if sim.territory_percent(0)<1 else "%.1f%% of the map" % sim.territory_percent(0)
  for k in build_cards:
   var card=build_cards[k]
-  card.text=build_card_text(k)
-  card.cost_text="$"+format_number(sim.build_cost(0,k))
   var issue=sim.building_unlock_issue(0,k)
-  card.modulate=Color.WHITE if issue.is_empty() else Color("91a0a1")
-  card.tooltip_text=sim.BUILDINGS[k].short+" · "+sim.BUILDINGS[k].detail+"\n"+("Drag onto owned land." if issue.is_empty() else issue)
+  card.set_state("$"+short_number(sim.build_cost(0,k)),sim.building_count(0,k),issue.is_empty(),tool==k)
+  card.text=""
+  card.tooltip_text="%s · $%s\n%s · %s\n%s" % [sim.BUILDINGS[k].name,format_number(sim.build_cost(0,k)),sim.BUILDINGS[k].short,sim.BUILDINGS[k].detail,"Drag onto your land, or press %s then click." % card.hotkey if issue.is_empty() else issue]
+ if shop_panel!=null and shop_panel.visible:refresh_shop()
  refresh_build_info()
  refresh_orders()
  refresh_decision()
@@ -396,13 +541,18 @@ func refresh_resources():
 func refresh_goal():
  if goal_bar==null or not sim.founded:return
  var mine=sim.territory_percent(0);var top=sim.leader()
- goal_bar.value=minf(mine,50.0)
- if top==0:goal_text_label.text="GOAL 50%%  ·  You lead with %.1f%%" % mine
- else:goal_text_label.text="GOAL 50%%  ·  You %.1f%%  ·  %s %.1f%%" % [mine,sim.factions[top].name.split(" ")[0],sim.territory_percent(top)]
+ goal_bar.value=mine
+ goal_text_label.text="You %.1f%%" % mine
+ if top==0:leader_label.text="♛ You lead the map"
+ else:leader_label.text="♛ %s  %.1f%%" % [sim.factions[top].name,sim.territory_percent(top)]
+ var ranked=range(sim.faction_count()).filter(func(i):return not sim.owned(i).is_empty() or i==0)
+ ranked.sort_custom(func(x,y):return sim.owned(x).size()>sim.owned(y).size())
+ rank_button.text="#%d  •  %.1f%%" % [ranked.find(0)+1,mine]
  if sim.last_attack_on_player!=attack_alert_shown and not sim.last_attack_on_player.is_empty():
   attack_alert_shown=sim.last_attack_on_player.duplicate()
   var a=sim.last_attack_on_player
-  notify("⚠ %s (%s) is attacking you!" % [sim.factions[int(a.from)].name,short_number(int(a.troops))],true)
+  if a.has("weapon"):notify("⚠ %s hit you with %s!" % [sim.factions[int(a.from)].name,str(a.weapon)],true)
+  else:notify("⚠ %s (%s) is attacking you!" % [sim.factions[int(a.from)].name,short_number(int(a.troops))],true)
 func refresh():
  refresh_resources()
  refresh_goal()
@@ -431,6 +581,7 @@ func refresh():
   small_button(reply,"Negotiate",func():open_negotiation(other))
  var waiting=sim.offers.size()+sim.peace_offers.size()-mini(1,sim.offers.size())-mini(1,sim.peace_offers.size())
  if waiting>0:offer_box.add_child(lbl("+%d more offers" % waiting,12,"9fb3b9"))
+ orders_panel.visible=not sim.player_fronts().is_empty() or offer_box.get_child_count()>0
  refresh_decision()
  refresh_ranking()
  var lines=[]
@@ -743,7 +894,7 @@ func load_game():
  if not data is Dictionary or not sim.restore(data):notify("Incompatible save.");return
  close_overlay();accumulator=0.0;expand_accumulator=0.0;map_view.fit();selected=int(sim.factions[0].hq);map_view.selected=selected;tab="sector";tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";set_commit(sim.commit_percent);refresh();set_speed(0);notify("Campaign restored. Press 1× to resume.")
 func export_feedback():
- var path="user://playtest-v0.8.0.json"
+ var path="user://playtest-v0.9.0.json"
  var f=FileAccess.open(path,FileAccess.WRITE)
  if f==null:return
  f.store_string(JSON.stringify({"day":sim.day,"stats":sim.stats,"tension":sim.tension,"ending":sim.ending,"story":sim.story_choices},"\t"))
@@ -788,16 +939,23 @@ func _unhandled_key_input(event):
  if event is InputEventKey and event.pressed and not event.echo and overlay==null:
   match event.keycode:
    KEY_SPACE:set_speed(0 if speed>0 else last_speed)
-   KEY_1:set_speed(1)
-   KEY_2:set_speed(2)
-   KEY_3:set_speed(4)
+   KEY_COMMA:set_speed(1)
+   KEY_PERIOD:set_speed(4 if speed==2 else 2)
+   KEY_B:toggle_shop()
    KEY_I:set_tool("inspect")
    KEY_C:set_tool("expand")
-   KEY_ESCAPE:stop_expansion()
+   KEY_ESCAPE:
+    if tool!="expand" or shop_panel.visible:
+     shop_panel.visible=false;tips_panel.visible=true;tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";notify("Cancelled.");map_view.queue_redraw()
+    else:stop_expansion()
    KEY_X:set_tool("contest")
+   _:
+    var slot=int(event.keycode)-int(KEY_1)
+    if slot>=0 and slot<sim.PLAYABLE_BUILDINGS.size():set_tool(sim.PLAYABLE_BUILDINGS[slot])
 
 func update_changed():
  if updater==null:return
+ update_button.visible=updater.state in ["available","downloading","ready","installing"]
  update_button.text="Update available" if updater.state=="available" else "Updating…" if updater.state=="downloading" else "Install update" if updater.state=="ready" else "Installing…" if updater.state=="installing" else "Updates"
  if overlay_type=="updates":
   if updater.state=="downloading" and update_rendered_state=="downloading" and is_instance_valid(update_progress_bar) and is_instance_valid(update_progress_label):

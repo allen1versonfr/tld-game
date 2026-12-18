@@ -1,6 +1,9 @@
 extends Control
 signal sector_clicked(id: int)
 signal building_placed(id:int,kind:String)
+signal sector_right_clicked(id:int)
+var strike_flashes:Array=[]
+var strike_seen:Dictionary={}
 var sim
 var selected=-1
 var tool="expand"
@@ -100,7 +103,12 @@ func _gui_input(event):
   if event.button_index==MOUSE_BUTTON_WHEEL_UP and event.pressed:zoom_by(1.13,event.position);accept_event()
   if event.button_index==MOUSE_BUTTON_WHEEL_DOWN and event.pressed:zoom_by(1/1.13,event.position);accept_event()
   if event.button_index in [MOUSE_BUTTON_RIGHT,MOUSE_BUTTON_MIDDLE]:
-   dragging=event.pressed;press=event.position;moved=false;accept_event()
+   if not event.pressed and dragging and not moved and event.button_index==MOUSE_BUTTON_RIGHT and sim!=null:
+    var rid=sim.world.hit(to_world(event.position))
+    if rid>=0:sector_right_clicked.emit(rid)
+   dragging=event.pressed
+   if event.pressed:press=event.position;moved=false
+   accept_event()
   elif event.button_index==MOUSE_BUTTON_LEFT and event.pressed and sim!=null and not building_drag_active:
    var id=sim.world.hit(to_world(event.position))
    if id>=0:sector_clicked.emit(id)
@@ -108,6 +116,7 @@ func _gui_input(event):
  elif event is InputEventMouseMotion and sim!=null:
   if dragging:
    pan_target=clamp_pan(pan_target+event.relative,zoom_target)
+   if event.position.distance_to(press)>4:moved=true
   else:
    hovered=sim.world.hit(to_world(event.position));queue_redraw()
 func _can_drop_data(at_position:Vector2,data:Variant)->bool:
@@ -135,8 +144,8 @@ func dot(p:Vector2,r:float,c:Color):draw_circle(to_screen(p),r,c)
 func short_text(value:int)->String:
  var v=absi(value);var sign_text="-" if value<0 else ""
  if v<1000:return sign_text+str(v)
- if v<10000:return sign_text+("%.1fk" % (v/1000.0)).replace(".0k","k")
- if v<1000000:return sign_text+"%dk" % (v/1000)
+ if v<100000:return sign_text+("%.1fK" % (v/1000.0)).replace(".0K","K")
+ if v<1000000:return sign_text+"%dK" % (v/1000)
  return sign_text+("%.1fM" % (v/1000000.0)).replace(".0M","M")
 func count_text(value:int)->String:
  var raw=str(value);var out=""
@@ -385,14 +394,45 @@ func _draw():
   else:draw_circle(source,3,Color(col,.75))
  if selected>=0 and selected<w.sectors.size() and tool=="inspect":
   draw_arc(to_screen(w.sectors[selected].center),10,0,TAU,24,Color("fff0bf"),1.5,true)
+ draw_strikes()
  draw_hint()
  draw_rect(bounds,Color("6b877e"),false,1.5)
+func draw_strikes():
+ # Expanding rings where a shop strike landed (or was shot down).
+ if sim.last_strike!=strike_seen and not sim.last_strike.is_empty():
+  strike_seen=sim.last_strike.duplicate()
+  strike_flashes.append({"at":int(strike_seen.at),"kind":str(strike_seen.kind),"hit":bool(strike_seen.get("hit",true)),"t":Time.get_ticks_msec()})
+ var now=Time.get_ticks_msec()
+ strike_flashes=strike_flashes.filter(func(f):return now-int(f.t)<2200)
+ for f in strike_flashes:
+  if int(f.at)<0 or int(f.at)>=sim.world.sectors.size():continue
+  var age=(now-int(f.t))/2200.0
+  var pos=to_screen(sim.world.sectors[int(f.at)].center)
+  var rad=float(sim.WEAPONS.get(f.kind,{}).get("radius",3.0))/sim.world.MAP_WIDTH_KM*sim.world.WIDTH*view_scale()
+  var col=Color("ffb46a") if f.hit else Color("9fd8ff")
+  draw_circle(pos,rad*(0.4+age*0.6),Color(col,0.25*(1.0-age)))
+  draw_arc(pos,rad*(0.3+age*0.9),0,TAU,48,Color(col,1.0-age),3,true)
+ if not strike_flashes.is_empty():queue_redraw()
 func prepare_hint():
  var w=sim.world
  # Preview precise drop validity, both for drag-and-drop and click placement.
  var preview_kind=drop_type if building_drag_active else tool
  var preview_pos=drop_position if building_drag_active else w.sectors[hovered].center if hovered>=0 else Vector2.INF
- if sim.founded and sim.BUILDINGS.has(preview_kind) and preview_pos.is_finite():
+ if sim.founded and tool.begins_with("weapon:") and hovered>=0 and not building_drag_active:
+  var kind=tool.substr(7);var wpn=sim.WEAPONS[kind]
+  var issue=sim.weapon_issue(0,kind,hovered);var valid=issue.is_empty()
+  var pos=to_screen(w.sectors[hovered].center)
+  var col=Color("ffb070") if valid else Color("f08383")
+  var rad=maxf(10.0,float(wpn.get("radius",1.0))/w.MAP_WIDTH_KM*w.WIDTH*view_scale())
+  draw_circle(pos,rad,Color(col,0.12));draw_arc(pos,rad,0,TAU,48,col,2,true)
+  draw_line(pos-Vector2(9,0),pos+Vector2(9,0),col,1.5,true);draw_line(pos-Vector2(0,9),pos+Vector2(0,9),col,1.5,true)
+  var odds=""
+  var target=int(sim.cells[hovered].owner)
+  if valid and wpn.get("air",false) and target>0:
+   var chance=sim.intercept_chance(target,hovered)
+   if chance>0:odds="  ·  %d%% chance it is shot down" % roundi(chance*100)
+  map_hint(["%s · $%s" % [wpn.name,short_text(sim.weapon_cost(0,kind))],(wpn.short+odds) if valid else issue,"Click to fire · Esc to cancel" if valid else "Esc to cancel"],pos,valid)
+ elif sim.founded and sim.BUILDINGS.has(preview_kind) and preview_pos.is_finite():
   var id=w.hit(preview_pos);var issue=sim.build_issue(0,id,preview_kind)
   var valid=issue.is_empty()
   var pos=to_screen(preview_pos)
@@ -411,7 +451,7 @@ func prepare_hint():
    if n>0:
     # Nation card: who they are, how strong, and what a click does.
     var status={"war":"AT WAR","accord":"ALLY"}.get(str(sim.relations[0][n].status),"NEUTRAL")
-    map_hint(["%s · %s" % [sim.factions[n].name,status],"Soldiers %s · Land %.1f%%" % [short_text(sim.total_soldiers(n)),sim.territory_percent(n)],("Click: "+hint) if valid else hint],pos,valid)
+    map_hint(["%s · %s" % [sim.factions[n].name,status],"Soldiers %s · Land %.1f%%" % [short_text(sim.total_soldiers(n)),sim.territory_percent(n)],("Click: "+hint) if valid else hint,"Right-click: talk to them"],pos,valid)
    else:
     var t=sim.tribe_at(hovered)
     if t>=0:map_hint(["%s · NEUTRAL" % sim.tribe_name(t),"Defenders %s · +%d per point" % [short_text(int(sim.tribes[t].troops)),sim.tribe_defense(t)],("Click: "+hint) if valid else hint],pos,valid)

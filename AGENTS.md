@@ -22,7 +22,7 @@
 ## Work rules
 
 - Keep frontend game native Godot 4.8 GDScript, Windows x64. The user plays on his PC. Use existing scripts and scenes.
-- Keep the game simple (Ali, v0.6 feedback: "too much going on"). Only two player-facing resources: dollars and soldiers. Upgrades arrive as yes/no story decisions with a dollar price, not a research tab. Don't reintroduce influence/research counters, extra tabs or extra building types without Ali asking.
+- Keep the game simple (Ali, v0.6 feedback: "too much going on"). Only two player-facing resources: dollars and soldiers. Upgrades arrive as yes/no story decisions with a dollar price, not a research tab. Don't reintroduce influence/research counters, extra tabs or extra building types without Ali asking. (v0.9: Ali asked for the reference game's full building and weapon set, so there are now 9 buildings and an 8-item shop. Keep weapons fictional and abstract, and keep mass-destruction weapons out.)
 - Keep data-driven building descriptions aligned with real in-game effects; user-visible currency is dollars and manpower is soldiers, while internal legacy keys can remain unchanged.
 - Design original mechanics and presentation based on general genre principles. Fictional lore and factions; generalized real geography only. Do not reproduce a proprietary game's assets, text, map levels, or distinctive visual interface. Do not add real-world sensitive targets, realistic strike-planning features or attack detail.
 - Keep broad continuous local wave expansion and freely chosen HQ. No claim-per-tile confirmations. Keep the map's Washington metro extent unless Ali approves a larger map.
