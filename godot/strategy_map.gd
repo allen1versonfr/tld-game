@@ -155,18 +155,31 @@ func cell_tone(id:int)->Color:
  var tone:Color=palette[n+1]
  if n>=0 and int(cell.settle_until)>sim.day:tone=tone.lerp(Color("d3b77d"),0.24)
  return tone
+func set_backdrop_detail():
+ var w=sim.world
+ var towns=PackedVector4Array();var parks=PackedVector4Array()
+ for t in w.URBAN:
+  var p=w.geo(float(t[0]),float(t[1]))
+  towns.append(Vector4(p.x/w.WIDTH,p.y/w.HEIGHT,float(t[2]),float(t[3])))
+ for t in w.PARKS:
+  var p=w.geo(float(t[0]),float(t[1]))
+  parks.append(Vector4(p.x/w.WIDTH,p.y/w.HEIGHT,float(t[2]),float(t[3])))
+ terrain_material.set_shader_parameter("towns",towns);terrain_material.set_shader_parameter("town_count",towns.size())
+ terrain_material.set_shader_parameter("parks",parks);terrain_material.set_shader_parameter("park_count",parks.size())
+ terrain_material.set_shader_parameter("map_km",Vector2(w.MAP_WIDTH_KM,w.MAP_HEIGHT_KM))
 func update_terrain():
  var w=sim.world
  var full=loaded_epoch!=sim.terrain_epoch or land_image==null
  if full:
-  palette=[Color("354d46")]
-  for f in sim.factions:palette.append(Color(f.color).darkened(0.28))
+  palette=[Color(0.3,0.3,0.3,0.0)]
+  for f in sim.factions:palette.append(Color(f.color))
   land_image=Image.create_empty(w.COLS,w.ROWS,false,Image.FORMAT_RGBA8)
   for id in range(sim.cells.size()):land_image.set_pixel(id%w.COLS,id/w.COLS,cell_tone(id))
   land_texture=ImageTexture.create_from_image(land_image)
   previous_texture=ImageTexture.create_from_image(land_image)
   terrain.texture=land_texture;terrain_material.set_shader_parameter("previous_map",previous_texture)
   terrain_material.set_shader_parameter("grid_size",Vector2(w.COLS,w.ROWS))
+  set_backdrop_detail()
   transition=1.0;front_positions.clear();update_camera()
  else:
   # No resizing, polygon extraction or full map scan on a growth pulse.
@@ -199,6 +212,44 @@ func map_hint(lines:Array,point:Vector2,valid:bool=true):
  draw_rect(Rect2(p,Vector2(width,height)),Color("597d79") if valid else Color("b27470"),false,1)
  for i in range(lines.size()):
   draw_string(font,p+Vector2(9,19+i*21),str(lines[i]),HORIZONTAL_ALIGNMENT_LEFT,-1,14,col)
+func ellipse_points(center:Vector2,rx:float,ry:float,degrees:float)->PackedVector2Array:
+ var out=PackedVector2Array()
+ for i in range(28):
+  var a=TAU*i/28.0
+  out.append(to_screen(center+Vector2(cos(a)*rx,sin(a)*ry).rotated(deg_to_rad(-degrees))))
+ return out
+func draw_water_and_roads(sc:float):
+ var w=sim.world
+ var water=Color("3f7385");var bank=Color("17323d")
+ # The Potomac widens into a tidal estuary south of Alexandria.
+ var river_screen=polygon(w.river)
+ for i in range(river_screen.size()-1):
+  var lat=w.lonlat(w.river[i]).y
+  var widen=1.0+clampf((38.80-lat)/0.13,0.0,1.0)*2.4
+  draw_line(river_screen[i],river_screen[i+1],bank,maxf(5,13*sc*widen),true)
+ for i in range(river_screen.size()-1):
+  var lat=w.lonlat(w.river[i]).y
+  var widen=1.0+clampf((38.80-lat)/0.13,0.0,1.0)*2.4
+  draw_line(river_screen[i],river_screen[i+1],water,maxf(2,8*sc*widen),true)
+  draw_circle(river_screen[i+1],maxf(1,4*sc*widen),water)
+ draw_polyline(polygon(w.anacostia),water,maxf(3,6.0*sc),true)
+ for stream in w.STREAMS:
+  var width=(2.4 if int(stream[1])==2 else 1.3)*maxf(1.0,sc*1.6)
+  draw_polyline(polygon(w.geo_path(stream[2])),Color(water,0.9),width,true)
+ for lake in w.LAKES:
+  var c=w.geo(float(lake[0]),float(lake[1]))
+  draw_colored_polygon(ellipse_points(c,w.km_to_world(float(lake[2])),w.km_to_world(float(lake[3])),float(lake[4])),water)
+ # Highways: interstates always, other routes when zoomed in.
+ for road in w.ROADS:
+  var major=int(road[1])==1
+  if not major and zoom<1.6:continue
+  var line=polygon(w.geo_path(road[2]))
+  var width=clampf((1.1 if major else 0.7)+sc*(1.6 if major else 1.0),1.0,6.0)
+  draw_polyline(line,Color(0.08,0.08,0.07,0.45),width+1.6,true)
+  draw_polyline(line,Color(0.94,0.86,0.62,0.75) if major else Color(0.9,0.88,0.8,0.55),width,true)
+  if major and zoom>2.6 and line.size()>2:
+   var mid=line[line.size()/2]
+   label_at(str(road[0]),to_world(mid),Color("f5e6b8"),11,true)
 func _draw():
  if sim==null or sim.cells.is_empty():return
  var w=sim.world;var sc=view_scale()
@@ -207,9 +258,7 @@ func _draw():
  # Geographic outlines remain readable atop the continuous faction colors.
  if w.boundary.size()>2:
   var border=polygon(w.boundary);draw_polyline(border,Color("23393e"),3,true);draw_polyline(border,Color(0.86,0.9,0.84,0.65),1.4,true)
- draw_polyline(polygon(w.river),Color("183745"),maxf(5,13*sc),true)
- draw_polyline(polygon(w.river),Color("548697"),maxf(2,7.0*sc),true)
- draw_polyline(polygon(w.anacostia),Color("365e70"),maxf(3,6.0*sc),true)
+ draw_water_and_roads(sc)
  # Scale bar represents the width of the generalized geographic extent.
  var km=10.0 if zoom<2 else 5.0 if zoom<4 else 2.0 if zoom<8 else 1.0
  var width_km=w.WIDTH/w.MAP_WIDTH_KM*km*sc
@@ -238,7 +287,7 @@ func _draw():
  # Faction labels are primary; prioritize the player's label and suppress
  # nearby lower-priority town labels rather than hiding the player's numbers.
  for n in range(sim.faction_count()):
-  if sim.owned(n).size()<62:continue
+  if sim.owned(n).size()<100:continue
   var center=sim.territory_center(n)
   # Try nearby positions for the two-line label as a single group.
   var title=sim.factions[n].name.to_upper().left(24)
@@ -269,11 +318,14 @@ func _draw():
   label_at("Potomac River",w.geo(-77.15,38.905),Color("c5f1fa"),14,true)
   label_at("Anacostia River",w.geo(-76.91,38.855),Color("c5f1fa"),14,true)
  if zoom>1.35:
-  for town in w.PLACE_LABELS:
+  for town in w.PLACE_LABELS+(w.MORE_LABELS if zoom>2.2 else []):
    var point=w.geo(float(town[1]),float(town[2]))
    if not Rect2(Vector2.ZERO,size).grow(20).has_point(to_screen(point)):continue
    dot(point,2.2,Color("e2e1d0"))
    label_at(town[0],point+Vector2(0,12/sc),Color("ebede0"),13,true)
+ if zoom>4.5:
+  for place in w.NEIGHBORHOODS:
+   label_at(place[0],w.geo(float(place[1]),float(place[2])),Color("f3e4c4"),13,true)
  for f in sim.fronts:
   var n=int(f.owner);var enemy=int(f.enemy)
   var col=Color("d6eeaf") if n==0 and enemy<0 else Color("ef9b89") if n==0 else Color(sim.factions[n].color)

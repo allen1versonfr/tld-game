@@ -94,13 +94,23 @@ var offers:Dictionary={}
 const OPENING_TRUCE=7
 const CAMPAIGN_LIMIT=120
 const MAX_FRONTS=4
-# v0.6 has 1.78x more points than v0.5 over the same area; per-point numbers scale with it.
+# v0.6.1 has 1.61x more points than v0.6.0 (2.87x v0.5) over the same area.
+# Capacity/income per area scale with it; spreading per second deliberately does not,
+# so the same land takes longer to cover (Ali: bigger map, slower pace).
 const NEUTRAL_COST=1
-const DENSITY_SCALE=10.84
-const AREA_UNIT=174.0
+const DENSITY_SCALE=17.49
+const AREA_UNIT=281.0
 const TARGET_RADIUS=3
-const PREVIOUS_COLS=264
-const PREVIOUS_ROWS=168
+# Grids that already covered today's geographic extent (v0.5.0, v0.6.0).
+const SAME_EXTENT_GRIDS=[Vector2i(264,168),Vector2i(352,224)]
+const DIFFICULTY_NAMES=["Relaxed","Standard","Challenging","Brutal"]
+const AI_INCOME=[0.9,1.05,1.25,1.5]
+# Day from which rivals start hunting much weaker neighbors (never on Relaxed).
+const PREY_FROM_DAY=[9999,20,14,10]
+const AI_START_SOLDIERS=[0.9,1.1,1.3,1.5]
+const AI_COMMIT=[25,38,50,60]
+const AI_REACH=[24,37,50,60]
+const DIPLOMACY_PENALTY=[-10,0,8,15]
 func update_frontier_point(id:int):
  var owner=int(cells[id].owner)
  for cache in frontier_cache:cache.erase(id)
@@ -171,7 +181,8 @@ func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, 
  var origins=[0]
  for point in [Vector2(0.25,0.19),Vector2(0.18,0.57),Vector2(0.83,0.76),Vector2(0.77,0.33),Vector2(0.51,0.16),Vector2(0.10,0.27),Vector2(0.52,0.84)]:
   origins.append(world.hit(Vector2(point.x*world.WIDTH,point.y*world.HEIGHT)))
- for i in range(1,faction_count()): establish(i,origins[i])
+ for i in range(1,faction_count()):
+  establish(i,origins[i]);factions[i].troops=roundi(3200*AI_START_SOLDIERS[difficulty])
  dispatch("Choose any unoccupied sector to found your nation.")
 func assign_colors(player_color:String):
  var palette=FACTION_COLORS.duplicate()
@@ -193,7 +204,7 @@ func establish(n:int,id:int):
  # Seed a compact contiguous patch, independent of player expansion.
  var queue=[id]
  var marked={id:true}
- for step in range(8):
+ for step in range(9):
   var next=[]
   for i in queue:
    for nb in world.sectors[i].neighbors:
@@ -206,7 +217,7 @@ func establish(n:int,id:int):
   dispatch(factions[n].name+" has been founded. Headquarters active.")
   for i in range(1,faction_count()):
    var edge=border(i,-1)
-   if not edge.is_empty():start_front(i,int(edge[rng.randi_range(0,edge.size()-1)]),[25,35,45][difficulty])
+   if not edge.is_empty():start_front(i,int(edge[rng.randi_range(0,edge.size()-1)]),AI_COMMIT[difficulty])
  return true
 func dispatch(message: String):
  events.push_front({"day":day,"text":message})
@@ -302,7 +313,7 @@ func income(n:int)->Dictionary:
  var influence=1+territory.size()/AREA_UNIT/3+building_count(n,"civic")*BUILDINGS.civic.influence+v.tech.admin
  for r in relations[n]:
   if r.status=="accord":funds+=ALLY_INCOME;influence+=1
- var scale=1.0 if n==0 else [0.85,1.0,1.18][difficulty]
+ var scale=1.0 if n==0 else AI_INCOME[difficulty]
  return {"funds":roundi(funds*scale),"influence":roundi(influence*scale),"research":roundi(research*scale)}
 func can_pay(n:int,money:int,inf:int=0,rs:int=0)->bool:
  var f=factions[n]
@@ -403,7 +414,7 @@ func wave_candidates(f:Dictionary,budget:int)->Array:
  var aim:Vector2=world.sectors[int(f.target)].center-origin_pos
  var direction=aim.normalized()
  var spacing=world.WIDTH/world.COLS
- var radius=(12.0+sqrt(float(maxi(0,int(f.progress))))*1.75)*spacing
+ var radius=(14.0+sqrt(float(maxi(0,int(f.progress))))*1.75)*spacing
  var candidates:Array=[]
  for id in border(n,enemy):
   var offset:Vector2=world.sectors[id].center-origin_pos
@@ -425,7 +436,7 @@ func capture_front_point(f:Dictionary,id:int)->bool:
  if enemy>=0:
   var defender=available_troops(enemy)
   var land=maxf(1.0,owned(enemy).size()/2.75)
-  cost=clampi(roundi((12+float(defender)/land*0.46+strength(enemy,id)*5)/4.9*(1.0-0.2*upgrade_level(n,"assault"))),3,19)
+  cost=clampi(roundi((12+float(defender)/land*0.46+strength(enemy,id)*5)/7.9*(1.0-0.2*upgrade_level(n,"assault"))),2,12)
   if int(f.troops)<cost:return false
   factions[enemy].troops=maxi(0,defender-roundi(cost*0.55))
   cells[id].settle_until=day+4
@@ -447,7 +458,7 @@ func expansion_step(budget:int=3)->int:
   if owned(n).is_empty() or (enemy>=0 and (owned(enemy).is_empty() or relations[n][enemy].status!="war")):
    recall_front(int(f.id),"Front closed");continue
   var speed_bonus=1.0+0.3*upgrade_level(n,"logistics")
-  var steps=roundi(mini(budget*9,7+int(f.troops)/62)*speed_bonus)
+  var steps=roundi(mini(budget*7,5+int(f.troops)/80)*speed_bonus)
   var candidates=wave_candidates(f,steps)
   if candidates.is_empty():
    recall_front(int(f.id),"No open frontier");continue
@@ -575,6 +586,7 @@ func alliance_terms(decider:int,proposer:int,payment:int=0)->Dictionary:
  if factions[decider].trait=="Diplomat":value+=10;reasons.append("+10 diplomatic government")
  elif factions[decider].trait=="Expansionist":value-=5;reasons.append("−5 expansionist government")
  if payment>0:value+=payment/10;reasons.append("+%d your payment of $%d" % [payment/10,payment])
+ if proposer==0 and DIPLOMACY_PENALTY[difficulty]!=0:value-=DIPLOMACY_PENALTY[difficulty];reasons.append("%+d %s difficulty" % [-DIPLOMACY_PENALTY[difficulty],DIFFICULTY_NAMES[difficulty].to_lower()])
  return {"accept":value>=ACCEPT_SCORE,"score":value,"reasons":reasons}
 func form_alliance(proposer:int,decider:int,payment:int=0)->bool:
  # Assumes the decider already agreed. Whoever has no alliance joins the other's;
@@ -647,6 +659,7 @@ func peace_terms(decider:int,proposer:int,payment:int=0)->Dictionary:
  elif theirs>yours*1.5:value-=15;reasons.append("−15 they think they're winning")
  if factions[decider].trait=="Diplomat":value+=10;reasons.append("+10 diplomatic government")
  if payment>0:value+=payment/8;reasons.append("+%d your payment of $%d" % [payment/8,payment])
+ if proposer==0 and DIPLOMACY_PENALTY[difficulty]!=0:value-=DIPLOMACY_PENALTY[difficulty];reasons.append("%+d %s difficulty" % [-DIPLOMACY_PENALTY[difficulty],DIFFICULTY_NAMES[difficulty].to_lower()])
  return {"accept":value>=PEACE_SCORE,"score":value,"reasons":reasons}
 func propose_peace(n:int,m:int,payment:int=0)->bool:
  if n==0:order_error=""
@@ -715,11 +728,11 @@ func ai(n:int):
  if not neutral.is_empty() and available_troops(n)>350 and fronts.filter(func(f):return int(f.owner)==n and int(f.enemy)==-1).size()<1:
   var target=int(neutral[rng.randi_range(0,neutral.size()-1)])
   var visited={target:true}
-  for step in range(24 if difficulty==0 else 37 if difficulty==1 else 50):
+  for step in range(AI_REACH[difficulty]):
    var options=world.sectors[target].neighbors.filter(func(id):return int(cells[id].owner)==-1 and not visited.has(id))
    if options.is_empty():break
    target=int(options[rng.randi_range(0,options.size()-1)]);visited[target]=true
-  choices.append({"w":88 if land.size()<2760 else 64,"kind":"claim","id":target})
+  choices.append({"w":88 if land.size()<4450 else 64,"kind":"claim","id":target})
  if hq_level(n)<HQ_MAX_LEVEL and day>=5 and hq_upgrade_issue(n).is_empty():choices.append({"w":72,"kind":"hq_upgrade","id":0})
  var available=land.filter(func(id):return cells[id].job.is_empty() and cells[id].buildings.is_empty() and int(cells[id].settle_until)<=day)
  for kind in PLAYABLE_BUILDINGS:
@@ -740,6 +753,8 @@ func ai(n:int):
    if int(r.trust)<60 and int(v.funds)>AID_COST*5:choices.append({"w":50 if v.trait=="Diplomat" else 24,"kind":"aid","id":m})
    if day>OPENING_TRUCE and not border(n,m).is_empty() and available_troops(n)>450:
     if n in [1,3,6] and tension<64:choices.append({"w":90 if neutral.is_empty() else 56,"kind":"war","id":m})
+    # Harder AI goes after neighbors much weaker than itself, including the player.
+    if day>=PREY_FROM_DAY[difficulty] and total_soldiers(m)<total_soldiers(n)*0.7 and tension<70:choices.append({"w":52+difficulty*10+(8 if m==0 else 0),"kind":"war","id":m})
     # Honor the alliance: join wars your allies are fighting.
     for k in my_allies:
      if relations[k][m].status=="war":choices.append({"w":74,"kind":"war","id":m});break
@@ -757,7 +772,7 @@ func ai(n:int):
  if choices.is_empty():return
  var c=choices[0]
  match c.kind:
-  "claim":start_front(n,c.id,[25,36,48][difficulty])
+  "claim":start_front(n,c.id,AI_COMMIT[difficulty])
   "build":build(n,c.id,c.building)
   "hq_upgrade":upgrade_hq(n)
   "invite_player":offer_accord(n)
@@ -849,7 +864,7 @@ func tick(recruit_daily:bool=true):
      change_owner(id,a);c.settle_until=day+4;mark_settling(id);c.job={};dispatch(factions[a].name+" secured a disputed sector.")
   if c.buildings.is_empty() and c.job.is_empty() and c.contest.is_empty() and (int(c.owner)<0 or int(factions[int(c.owner)].hq)!=id):facility_points.erase(id)
  for n in range(1,faction_count()):
-  if (day+n)%[2,1,1][difficulty]==0:ai(n)
+  if (day+n)%[2,1,1,1][difficulty]==0:ai(n)
  var conflicts=0;var accords=0;var stocks=0
  for i in range(faction_count()):
   stocks+=factions[i].stock
@@ -861,22 +876,24 @@ func tick(recruit_daily:bool=true):
  if ending.is_empty():queue_decisions()
 func snapshot()->Dictionary:
  return {"version":"0.6","grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers,"peace_offers":peace_offers,"alliances":alliances,"next_alliance_id":next_alliance_id,"pending_decision":pending_decision,"decision_defer_until":decision_defer_until,"recruit_credit":recruit_credit,"cash_credit":cash_credit}
+func same_extent_grid(old_cols:int)->bool:
+ return old_cols==world.COLS or SAME_EXTENT_GRIDS.any(func(g):return g.x==old_cols)
 func grid_extent(old_cols:int)->Rect2:
- # v0.5 (264x168) already covered today's extent; earlier grids covered the smaller one.
- return world.LAND if old_cols==PREVIOUS_COLS or old_cols==world.COLS else world.LEGACY_LAND
+ # v0.5+ grids already covered today's extent; earlier grids covered the smaller one.
+ return world.LAND if same_extent_grid(old_cols) else world.LEGACY_LAND
 func migrated_id(id:int,old_cols:int,old_rows:int)->int:
  if id<0 or id>=old_cols*old_rows:return -1
  var col=id%old_cols;var row=id/old_cols
  var extent=grid_extent(old_cols)
  return world.hit(world.geo(extent.position.x+(float(col)+0.5)/old_cols*extent.size.x,extent.end.y-(float(row)+0.5)/old_rows*extent.size.y))
 func migrate_position(pos:Array,old_cols:int)->Vector2:
- if old_cols==PREVIOUS_COLS:return Vector2(float(pos[0]),float(pos[1]))
+ if same_extent_grid(old_cols):return Vector2(float(pos[0]),float(pos[1]))
  var extent=world.LEGACY_LAND
  return world.geo(extent.position.x+float(pos[0])/1080.0*extent.size.x,extent.end.y-float(pos[1])/(682.0 if old_cols==64 else 670.0)*extent.size.y)
 func restore(data:Dictionary)->bool:
  if data.get("version","") not in ["0.3","0.4","0.6"] or not data.has_all(["day","tension","factions","cells","relations","events","stats","story_index","pending_story","story_choices","rng_state","founded","difficulty","sandbox","ending"]):return false
  var old_cols=int(data.get("grid_cols",64));var old_rows=int(data.get("grid_rows",40))
- if not ((old_cols==64 and old_rows==40) or (old_cols==96 and old_rows==60) or (old_cols==144 and old_rows==90) or (old_cols==PREVIOUS_COLS and old_rows==PREVIOUS_ROWS) or (old_cols==world.COLS and old_rows==world.ROWS)):return false
+ if not ((old_cols==64 and old_rows==40) or (old_cols==96 and old_rows==60) or (old_cols==144 and old_rows==90) or SAME_EXTENT_GRIDS.has(Vector2i(old_cols,old_rows)) or (old_cols==world.COLS and old_rows==world.ROWS)):return false
  if not data.factions is Array or data.factions.size() not in [6,FACTIONS.size()] or not data.cells is Array or data.cells.size()!=old_cols*old_rows or not data.relations is Array or data.relations.size()!=data.factions.size():return false
  for row in data.relations:
   if not row is Array or row.size()!=data.factions.size():return false
@@ -884,7 +901,7 @@ func restore(data:Dictionary)->bool:
   if not f is Dictionary or not f.has_all(["name","color","tech","funds","influence","research","stability","stock","project_end","hq","actions","trait"]):return false
  for c in data.cells:
   if not c is Dictionary or not c.has_all(["owner","buildings","positions","job","contest"]) or int(c.owner)<-1 or int(c.owner)>=data.factions.size():return false
- day=int(data.day);tension=float(data.tension);founded=data.founded;difficulty=int(data.difficulty);sandbox=data.sandbox;ending=data.ending
+ day=int(data.day);tension=float(data.tension);founded=data.founded;difficulty=clampi(int(data.difficulty),0,DIFFICULTY_NAMES.size()-1);sandbox=data.sandbox;ending=data.ending
  factions=data.factions;relations=data.relations;events=data.events;stats=data.stats;story_index=int(data.story_index);pending_story=int(data.pending_story);story_choices=data.story_choices
  var legacy=old_cols!=world.COLS
  if legacy:

@@ -10,7 +10,7 @@ func _initialize():
 func run():
  var sim=Sim.new()
  sim.reset("Test nation","63c9b1",1,false,12)
- check(sim.cells.size()==78848,"78848 invisible ownership points over the same metro extent")
+ check(sim.cells.size()==127232,"127232 invisible ownership points over the same metro extent")
  check(sim.faction_count()==8 and sim.factions.map(func(f):return f.color).size()==8,"eight powers")
  var palette={}
  for f in sim.factions:palette[f.color]=true
@@ -55,8 +55,8 @@ func run():
  check(restored.restore(saved),"restore serialized save")
  check(restored.day==sim.day and restored.owned(0).size()==sim.owned(0).size(),"save roundtrip")
  restored.tick()
- for dif in range(3):
-  for seed_number in range(3):
+ for dif in range(4):
+  for seed_number in range(2):
    var s=Sim.new();s.reset("Test","63c9b1",dif,false,seed_number+100);s.establish(0,0)
    for d in range(130):
     if s.pending_decision>=0:s.answer_decision(d%2==0)
@@ -112,7 +112,7 @@ func run():
  for i in range(legacy.factions.size()):legacy.factions[i].hq=0 if i==0 else -1
  var scaled=Sim.new()
  check(scaled.restore(legacy),"migrate original 64x40 map save")
- check(scaled.cells.size()==78848 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
+ check(scaled.cells.size()==127232 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
  # Migrate the immediately previous 96×60 saves without warping facility positions.
  var prev=JSON.parse_string(JSON.stringify(ftest.snapshot()))
  prev.grid_cols=96;prev.grid_rows=60;prev.cells=[];prev.fronts=[]
@@ -270,6 +270,25 @@ func run():
  check(pact.propose_peace(0,4,0) and pact.relations[0][4].status=="neutral","ceasefire by negotiation")
  pact.set_rel(0,2,"war",10);pact.peace_offers[2]=pact.day+3
  check(pact.answer_peace(2,true) and pact.relations[0][2].status=="neutral","accept AI ceasefire offer")
+ # v0.6.0 saves (352x224, same area) keep their HQ in place on the finer grid.
+ var v06=JSON.parse_string(JSON.stringify(pact.snapshot()))
+ v06.grid_cols=352;v06.grid_rows=224;v06.cells=[];v06.fronts=[]
+ var v06_hq=110*352+150
+ var v06_pos=Vector2(150.5/352*1800.0,110.5/224*1140.0)
+ for id in range(352*224):
+  var owner=0 if id in [v06_hq,v06_hq+1,v06_hq+352,v06_hq+353] else -1
+  v06.cells.append({"owner":owner,"buildings":["civic"] if id==v06_hq else [],"positions":[[v06_pos.x,v06_pos.y]] if id==v06_hq else [],"job":{},"contest":{},"settle_until":0})
+ for n in range(v06.factions.size()):v06.factions[n].hq=v06_hq if n==0 else -1
+ var v06m=Sim.new()
+ check(v06m.restore(v06) and v06m.building_count(0,"civic")==1 and v06m.world.sectors[int(v06m.factions[0].hq)].center.distance_to(v06_pos)<5.0,"migrate v0.6.0 map without moving the HQ")
+ check(v06m.alliance_name(0)==pact.alliance_name(0),"v0.6.0 alliances survive migration")
+ # Harder difficulties are stricter in diplomacy and give rivals more soldiers.
+ var easy=Sim.new();easy.reset("E","63c9b1",0,true,70)
+ var brutal=Sim.new();brutal.reset("B","63c9b1",3,true,70)
+ check(brutal.factions[1].troops>easy.factions[1].troops,"brutal rivals start with more soldiers")
+ brutal.set_rel(0,2,"neutral",62);easy.set_rel(0,2,"neutral",62)
+ check(easy.alliance_terms(2,0).score>brutal.alliance_terms(2,0).score,"brutal nations are harder to win over")
+ check(brutal.alliance_terms(2,0).reasons.any(func(r):return str(r).contains("brutal")),"difficulty shown as a reason")
  # Old saves only had pairwise accords; they become alliances.
  var old_pact=JSON.parse_string(JSON.stringify(pact.snapshot()));old_pact.erase("alliances")
  var old_pact_sim=Sim.new()
@@ -351,10 +370,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.6.1"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.6.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.6.2"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.6.1") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.6.1"
+ var tag="v0.6.2"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -372,17 +391,17 @@ func run():
  archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
  var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
  var sha=FileAccess.get_sha256(fixture)
- var manifest={"schema":1,"tag":"v0.6.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ var manifest={"schema":1,"tag":"v0.6.2","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
  check(u.parse_manifest(manifest),"valid compressed manifest")
  check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
- check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.6.1/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.6.2/"+u.PACKAGE,"package uses fixed trusted URL")
  check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
  check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
  check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
  check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
  manifest.package.name="../evil.zip"
  check(not u.parse_manifest(manifest),"reject unexpected package path")
- manifest.package.name=u.PACKAGE;manifest.tag="v0.6.0"
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.6.1"
  check(not u.parse_manifest(manifest),"reject current version manifest")
  var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
  check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")
