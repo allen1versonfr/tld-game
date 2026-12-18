@@ -40,8 +40,7 @@ func run():
  check(not sim.can_build(0,2,"lab") and sim.build_issue(0,2,"program").contains("retired"),"retired facilities can't be built")
  for i in range(4):sim.tick()
  check(sim.cells[1].buildings.has("industry"),"construction completes")
- check(sim.pending_decision==0,"first decision pops up on day 3")
- sim.answer_decision(false)
+ check(sim.pending_decision<0,"no decision in the first week")
  check(sim.conflict(0,1),"declare war without any extra resource")
  check(sim.ceasefire(0,1),"ceasefire")
  sim.factions[0].funds=1000
@@ -211,32 +210,60 @@ func run():
  check(hq.rebuild_hq(0,rebuild) and hq.hq_active(0) and hq.hq_level(0)==1,"HQ reestablishes government")
  check(not hq.can_build(0,rebuild,"industry"),"HQ occupies construction point")
  # Research is now story decisions: yes/no prompts with a dollar price.
- var story=Sim.new();story.reset("Story","63c9b1",1,false,12);story.establish(0,0);story.day=2;story.tick()
+ var story=Sim.new();story.reset("Story","63c9b1",1,false,12);story.establish(0,0);story.day=7;story.tick()
  check(story.pending_decision==0 and story.current_decision().id=="depots","decision appears on its day")
- story.tick();check(story.day==4,"decision does not pause gameplay")
+ story.tick();check(story.day==9,"decision does not pause gameplay")
  story.factions[0].funds=50
  check(not story.answer_decision(true) and story.pending_decision==0,"can't say yes without the dollars")
  check(story.defer_decision() and story.pending_decision<0,"ask me later")
  story.tick();check(story.pending_decision<0,"deferred decision waits")
- for i in range(3):story.tick()
+ for i in range(5):story.tick()
  check(story.pending_decision==0,"deferred decision returns")
  story.factions[0].funds=1000
+ var cash_before_yes=story.income(0).funds
  check(story.answer_decision(true) and int(story.factions[0].funds)==880 and story.upgrade_level(0,"logistics")==1,"yes charges the price and grants the upgrade")
+ check(cash_before_yes-story.income(0).funds==story.UPKEEP_CASH,"depots come with a daily upkeep")
  check(story.story_choices.size()==1 and story.factions[0].decision_index==1,"decision recorded")
- story.day=5;story.tick()
+ story.tick()
+ check(story.pending_decision<0,"decisions are spaced out")
+ story.day=17;story.tick()
  check(story.pending_decision==1,"next decision follows")
- var income_before=story.income(0).funds
+ var income_before=story.income(0).funds;var trust_all=int(story.relations[0][2].trust)
  story.answer_decision(true)
  check(story.income(0).funds-income_before==story.INDUSTRY_UPGRADE_CASH,"factory decision adds listed income")
- story.day=8;story.tick();var trust_all=int(story.relations[0][2].trust)
- story.answer_decision(true)
- check(int(story.relations[0][2].trust)==trust_all+10,"charter raises trust with everyone")
+ check(int(story.relations[0][2].trust)==trust_all-8,"factory decision costs trust")
+ for d in story.DECISIONS:
+  check(d.yes_text.contains("but") or d.has("no_rival"),"decision has a downside: "+d.id)
+ var turn_down=Sim.new();turn_down.reset("No","63c9b1",1,false,13);turn_down.establish(0,0)
+ var big=turn_down.strongest_rival(0)
+ turn_down.apply_decision(0,3,false)
+ check(turn_down.upgrade_level(big,"industry")==1,"saying no can hand the strongest rival the prize")
+ var decision_save=Sim.new()
+ check(decision_save.migrated_decision_index(4,"0.6")==1 and decision_save.migrated_decision_index(11,"0.6")==decision_save.DECISIONS.size() and decision_save.migrated_decision_index(3,"0.7")==3,"old saves map to the new decision list")
  var cap=story.troop_capacity(0);story.factions[0].tech.barracks=1
  check(story.troop_capacity(0)>cap,"housing decision raises capacity")
  var regen=story.troop_regen(0);story.factions[0].tech.recruit=1
  check(story.troop_regen(0)>regen,"recruitment decision raises recruiting")
  var saved_story=Sim.new()
  check(saved_story.restore(JSON.parse_string(JSON.stringify(story.snapshot()))) and saved_story.factions[0].decision_index==story.factions[0].decision_index and saved_story.upgrade_level(0,"logistics")==1,"decisions survive save")
+ # Negotiations: offers, counter-offers and AI demands.
+ var talk=Sim.new();talk.reset("Talk","63c9b1",1,false,21);talk.establish(0,0);talk.day=20
+ talk.factions[0].funds=3000;talk.set_rel(0,3,"neutral",40)
+ var price=talk.counter_offer("alliance",3,0,0)
+ check(price>0 and not talk.negotiation_terms("alliance",3,0,0).accept and talk.negotiation_terms("alliance",3,0,price).accept,"they name a price that works")
+ check(not talk.negotiate("alliance",0,3,0) and talk.relations[0][3].status!="accord","cheap offer refused")
+ check(talk.negotiate("alliance",0,3,price) and talk.relations[0][3].status=="accord" and int(talk.factions[0].funds)==3000-price,"paying their price seals the alliance")
+ talk.conflict(0,5);talk.set_rel(4,5,"neutral",10);talk.set_rel(0,4,"neutral",90)
+ var war_price=talk.counter_offer("join_war",4,0,0,5)
+ check(war_price>=0 and talk.negotiate("join_war",0,4,war_price,5) and talk.relations[4][5].status=="war","ally joins your war")
+ check(talk.counter_offer("join_war",3,0,0,3)==-1,"impossible request has no price")
+ talk.factions[0].funds=1000
+ check(talk.make_demand(6,"tribute",300) and talk.demands.has(6),"AI can demand tribute")
+ check(talk.answer_demand(6,true) and int(talk.factions[0].funds)==700 and not talk.demands.has(6),"paying tribute")
+ talk.make_demand(7,"tribute",300)
+ check(talk.answer_demand(7,false) and talk.relations[7][0].status=="war","refusing tribute means war")
+ var saved_talk=Sim.new();talk.make_demand(2,"tribute",200)
+ check(saved_talk.restore(JSON.parse_string(JSON.stringify(talk.snapshot()))) and saved_talk.demands.has(2),"demands survive save")
  # Player-made alliances, with reasons for accepting or refusing.
  var pact=Sim.new();pact.reset("Pact","63c9b1",1,true,64);pact.establish(0,0)
  pact.factions[0].funds=2000
@@ -334,8 +361,8 @@ func run():
   main.set_tab(t)
   await process_frame
  check(main.funds_label.text.begins_with("DOLLARS  $") and main.troop_label.text.begins_with("SOLDIERS"),"new resource labels")
- check(main.troop_label.text.contains(main.format_number(main.sim.total_soldiers(0))+" / "+main.format_number(main.sim.troop_capacity(0))),"prominent total soldiers / max")
- check(main.troop_detail.text.contains("Available") and main.troop_detail.text.contains("Deployed") and main.troop_label.get_theme_font_size("font_size")>=20,"readable soldier breakdown")
+ check(main.troop_label.text.contains(main.short_number(main.sim.total_soldiers(0))+" / "+main.short_number(main.sim.troop_capacity(0))),"prominent total soldiers / max")
+ check(main.troop_detail.text.contains("Ready") and main.troop_detail.text.contains("Fighting") and main.troop_label.get_theme_font_size("font_size")>=18,"readable soldier breakdown")
  check(main.troop_bar.max_value==main.sim.troop_capacity(0),"live capacity bar")
  var map_view=main.map_view
  map_view.update_terrain()
@@ -353,8 +380,8 @@ func run():
  check(main.build_cards.size()==3,"only three simple buildings in the palette")
  check(not "influence_label" in main,"no influence counter")
  for kind in main.sim.PLAYABLE_BUILDINGS:
-  check(main.build_cards[kind].text.contains("$") and main.build_cards[kind].text.contains(main.sim.BUILDINGS[kind].short),"building card shows cost and effect "+kind)
- main.sim.day=2;main.sim.tick();main.refresh()
+  check(main.build_cards[kind].text.contains("$") and main.build_cards[kind].tooltip_text.contains(main.sim.BUILDINGS[kind].short),"building card shows cost and effect "+kind)
+ main.sim.day=7;main.sim.tick();main.refresh()
  check(main.decision_panel.visible and main.decision_box.get_child_count()>3,"decision pops up on the map")
  main.sim.factions[0].funds=5000;main.refresh()
  main.answer_decision(true)
@@ -370,10 +397,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.6.2"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.6.1") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.7.1"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.7.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.6.2"
+ var tag="v0.7.1"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -391,17 +418,17 @@ func run():
  archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
  var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
  var sha=FileAccess.get_sha256(fixture)
- var manifest={"schema":1,"tag":"v0.6.2","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ var manifest={"schema":1,"tag":"v0.7.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
  check(u.parse_manifest(manifest),"valid compressed manifest")
  check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
- check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.6.2/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.7.1/"+u.PACKAGE,"package uses fixed trusted URL")
  check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
  check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
  check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
  check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
  manifest.package.name="../evil.zip"
  check(not u.parse_manifest(manifest),"reject unexpected package path")
- manifest.package.name=u.PACKAGE;manifest.tag="v0.6.1"
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.7.0"
  check(not u.parse_manifest(manifest),"reject current version manifest")
  var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
  check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")

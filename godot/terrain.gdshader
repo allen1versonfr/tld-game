@@ -11,7 +11,7 @@ uniform vec4 towns[48];
 uniform int town_count = 0;
 uniform vec4 parks[24];
 uniform int park_count = 0;
-uniform float tint = 0.56;
+uniform float tint = 0.7;
 
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vnoise(vec2 p){
@@ -47,7 +47,7 @@ vec3 land_cover(vec2 uv){
  float street=max(step(0.84,fract(g.x+jitter)),step(0.84,fract(g.y-jitter)));
  street*=smoothstep(10.0,26.0,px_per_km);
  vec3 roofs=mix(vec3(0.33,0.33,0.33),vec3(0.46,0.44,0.40),hash(floor(g*2.0)));
- vec3 city=mix(mix(vec3(0.38,0.37,0.35),roofs,smoothstep(6.0,20.0,px_per_km)),vec3(0.58,0.56,0.50),street*0.55);
+ vec3 city=mix(mix(vec3(0.38,0.37,0.35),roofs,smoothstep(6.0,20.0,px_per_km)),vec3(0.52,0.50,0.46),street*0.22);
  c=mix(c,city,urban*0.9);
  float park=0.0;
  for(int i=0;i<park_count;i++){
@@ -72,7 +72,7 @@ void fragment() {
  // Owned land is tinted with the faction color so the terrain still shows through.
  vec3 land = mix(ground, own.rgb, own.a*tint);
  // Thin, antialiased borders derived from ownership colors directly on the GPU.
- vec2 step_size = min(vec2(0.48)/grid_size,vec2(1.35)/display_size);
+ vec2 step_size = min(vec2(0.55)/grid_size,vec2(2.1)/display_size);
  vec4 e = mix(texture(previous_map,boundary_uv(UV+vec2(step_size.x,0.0))),texture(TEXTURE,boundary_uv(UV+vec2(step_size.x,0.0))),t);
  vec4 w = mix(texture(previous_map,boundary_uv(UV-vec2(step_size.x,0.0))),texture(TEXTURE,boundary_uv(UV-vec2(step_size.x,0.0))),t);
  vec4 n = mix(texture(previous_map,boundary_uv(UV+vec2(0.0,step_size.y))),texture(TEXTURE,boundary_uv(UV+vec2(0.0,step_size.y))),t);
@@ -84,6 +84,7 @@ void fragment() {
   side = e.a > side.a ? e : side; side = w.a > side.a ? w : side;
   side = n.a > side.a ? n : side; side = s.a > side.a ? s : side;
  }
- vec3 ink = clamp(side.rgb*1.25+vec3(0.16),0.0,1.0);
- COLOR = vec4(mix(land,ink,edge*0.92),1.0);
+ // Bold outline a little brighter than the fill, like a clean political map.
+ vec3 ink = clamp(side.rgb*1.15+vec3(0.08),0.0,1.0);
+ COLOR = vec4(mix(land,ink,edge),1.0);
 }
