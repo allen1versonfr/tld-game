@@ -51,6 +51,7 @@ const WEAPONS={
  "satellite":{"name":"Satellite Beam","icon":"O","cost":9000,"radius":4.0,"loss":0.2,"bite":4,"wreck":true,"air":true,"short":"Destroys buildings","detail":"A fictional orbital beam: −20% of the target's ready soldiers and destroys every building in a 4 km circle."},
  "kinetic":{"name":"Kinetic Strike","icon":"K","cost":15000,"radius":9.0,"loss":0.28,"bite":9,"wreck":true,"air":true,"short":"Biggest strike","detail":"A fictional heavy strike from orbit: −28% of the target's ready soldiers, destroys buildings in a 9 km circle and takes a big bite of border land."}
 }
+const JAM_IMMUNITY_DAYS=6 # after a jam ends, the nation can't be jammed again for this many days
 const WEAPON_ORDER=["jammer","salvo","reinforce","artillery","airstrike","naval","satellite","kinetic"]
 # Research is now a series of yes/no decisions that pop up during the story.
 # "yes" names the upgrade a Yes buys; "trust" changes trust with every government.
@@ -110,6 +111,15 @@ var next_alliance_id=1
 var peace_offers:Dictionary={}
 # AI demands to the player: nation -> {"kind":"tribute"|"surrender","amount":dollars,"until":day}
 var last_attack_on_player:Dictionary={}
+# The real game sets spread_ai so each rival's daily turn runs in its own frame
+# (run_queued_ai), avoiding a freeze when every big nation thinks at once.
+var spread_ai=false
+var ai_queue:Array=[]
+func run_queued_ai(count:int=1):
+ for i in range(count):
+  if ai_queue.is_empty() or not ending.is_empty():ai_queue.clear();return
+  var n=int(ai_queue.pop_front())
+  if n<faction_count() and not owned(n).is_empty():ai(n)
 var last_strike:Dictionary={}
 # Neutral local groups: troops and remaining land, indexed like world.tribes.
 var tribes:Array=[]
@@ -135,6 +145,11 @@ var next_front_id=1
 var commit_percent=35
 var offers:Dictionary={}
 const OPENING_TRUCE=7
+# Relaxed: rivals can't attack the player before this day.
+const RELAXED_GRACE_DAY=30
+# Part of your soldiers at home fight any rival attack on you; defenders get an edge.
+const HOME_GUARD_SHARE=0.25
+const HOME_GUARD_EDGE=1.2
 const CAMPAIGN_LIMIT=160
 const MAX_FRONTS=4
 # v0.6.1 has 1.61x more points than v0.6.0 (2.87x v0.5) over the same area.
@@ -195,8 +210,10 @@ func change_owner(id:int,n:int):
   owned_cache[old].erase(id);center_sums[old]-=point
   if settling_points.has(id):unsettled_by_faction[old]-=1
   if int(factions[old].hq)==id:
+   var lost_level=int(factions[old].get("hq_level",1))
    factions[old].hq=-1;factions[old].hq_level=1;factions[old].hq_upgrade_end=0
-   dispatch(factions[old].name+" lost its headquarters. Government bonuses suspended.")
+   if not relocate_hq(old,maxi(1,lost_level-1)):
+    dispatch(factions[old].name+" lost its headquarters. Government bonuses suspended.")
  cells[id].owner=n
  if n>=0:
   owned_cache[n].append(id);center_sums[n]+=point
@@ -212,6 +229,7 @@ func faction_count()->int:return factions.size()
 func zero_credits()->Array:
  var values:Array=[];values.resize(faction_count());values.fill(0.0);return values
 func reset_caches():
+ ai_queue.clear()
  owned_cache=[];frontier_cache=[];center_sums=[];unsettled_by_faction=[]
  for n in range(maxi(FACTIONS.size(),faction_count())):
   owned_cache.append([]);frontier_cache.append({});center_sums.append(Vector2.ZERO);unsettled_by_faction.append(0)
@@ -359,6 +377,28 @@ func hq_rebuild_issue(n:int,id:int)->String:
  if not c.job.is_empty() or not c.buildings.is_empty():return "Select open settled ground."
  if not can_pay(n,HQ_REBUILD_COST):return "Needs $%d." % HQ_REBUILD_COST
  return ""
+# When an HQ falls, it moves for free to the open, settled spot closest to the middle of the land that is left.
+func relocate_hq(n:int,level:int)->bool:
+ var land:Array=owned(n)
+ if land.is_empty():return false
+ var middle:Vector2=center_sums[n]/float(land.size())
+ var pool:Array=land if land.size()<=400 else range(400).map(func(_i):return land[rng.randi_range(0,land.size()-1)])
+ var best=-1;var best_d=INF
+ for id in pool:
+  var c=cells[id]
+  if int(c.settle_until)>day or not c.buildings.is_empty() or not c.job.is_empty() or touches_rival(n,id):continue
+  var d=world.sectors[id].center.distance_squared_to(middle)
+  if d<best_d:best_d=d;best=id
+ if best<0:return false
+ factions[n].hq=best;factions[n].hq_level=level;factions[n].hq_upgrade_end=0
+ facility_points[best]=true
+ dispatch("%s lost its headquarters and moved it to safer ground (level %d)." % [factions[n].name,level])
+ return true
+func touches_rival(n:int,id:int)->bool:
+ for nb in world.sectors[id].neighbors:
+  var o=int(cells[nb].owner)
+  if o>=0 and o!=n:return true
+ return false
 func rebuild_hq(n:int,id:int)->bool:
  if not hq_rebuild_issue(n,id).is_empty():return false
  pay(n,HQ_REBUILD_COST);factions[n].hq=id;factions[n].hq_level=1;factions[n].hq_upgrade_end=0
@@ -416,6 +456,20 @@ func sync_expansion_marker():
  expansion_target=-1
  for f in fronts:
   if int(f.owner)==0 and int(f.enemy)==-1:expansion_target=int(f.target);break
+# Your home guard fights a rival's attack on you: once when it starts, then once a day.
+func home_guard_clash(f:Dictionary,announce:bool=false):
+ if int(f.enemy)!=0 or int(f.owner)==0 or not fronts.has(f):return
+ var home=available_troops(0)
+ var guard=mini(roundi(home*HOME_GUARD_SHARE),ceili(int(f.troops)/HOME_GUARD_EDGE))
+ if guard<50:return
+ var killed=mini(int(f.troops),roundi(guard*HOME_GUARD_EDGE))
+ factions[0].troops=home-guard;f.troops=int(f.troops)-killed
+ stats.guard_kills=int(stats.get("guard_kills",0))+killed
+ var name=factions[int(f.owner)].name
+ if int(f.troops)<NEUTRAL_COST*3:
+  fronts.erase(f);sync_expansion_marker()
+  dispatch("Your home guard stopped %s's attack (%d of theirs fell, %d of yours)." % [name,killed,guard])
+ elif announce:dispatch("Your home guard met %s's attack: %d of theirs fell, %d of yours." % [name,killed,guard])
 func recall_front(front_id:int,reason:String="Recalled"):
  for f in fronts.duplicate():
   if int(f.id)!=front_id:continue
@@ -455,13 +509,16 @@ func reject_order(n:int,text:String)->bool:
  if n==0:order_error=text
  return false
 func neutral_soldier_cost(_n:int)->int:return NEUTRAL_COST
+func truce_day(n:int,m:int)->int:
+ return RELAXED_GRACE_DAY if difficulty==0 and m==0 and n!=0 else OPENING_TRUCE
+func truce_over(n:int,m:int)->bool:return day>truce_day(n,m)
 func start_front(n:int,target:int,fraction:int)->bool:
  if n==0:order_error=""
  if not founded or not ending.is_empty() or target<0 or target>=cells.size():return reject_order(n,"Found your nation and select a valid area.")
  var enemy=int(cells[target].owner)
  if enemy==n:return reject_order(n,"You already control this land.")
  if enemy>=0:
-  if day<=OPENING_TRUCE:return reject_order(n,"Opening truce: conflicts unlock on day %d." % (OPENING_TRUCE+1))
+  if not truce_over(n,enemy):return reject_order(n,"Opening truce: conflicts unlock on day %d." % (truce_day(n,enemy)+1))
   if relations[n][enemy].status=="accord":return reject_order(n,"This nation is your ally. Leave the alliance first.")
  # On the world map, land on another continent can only be reached by boat: skip the slow route search.
  var anchor=select_anchor(n,target,enemy) if map_kind!="world" or on_my_landmass(n,target) else -1
@@ -503,6 +560,7 @@ func start_front(n:int,target:int,fraction:int)->bool:
   if enemy==0:
    last_attack_on_player={"from":n,"troops":troops,"day":day}
    dispatch("%s is attacking you with %d soldiers!" % [factions[n].name,troops])
+   home_guard_clash(fronts[-1],true)
  if n==0:
   expansion_message="Committed %d soldiers · %s" % [troops,"territory expansion" if enemy<0 else "border operation"]
   dispatch(expansion_message)
@@ -543,7 +601,7 @@ func boat_target(n:int)->int:
  for attempt in range(40):
   var id=int(world.coast_cells[rng.randi_range(0,world.coast_cells.size()-1)])
   var owner=int(cells[id].owner)
-  if owner==n or (owner>=0 and (relations[n][owner].status!="war" or day<=OPENING_TRUCE)):continue
+  if owner==n or (owner>=0 and (relations[n][owner].status!="war" or not truce_over(n,owner))):continue
   if on_my_landmass(n,id):continue
   if port_distance(n,id)<=BOAT_RANGE_CELLS:return id
  return -1
@@ -990,7 +1048,8 @@ func weapon_issue(n:int,kind:String,id:int=-1)->String:
  var target=int(cells[id].owner)
  if target<0 or target==n:return "Aim at a rival nation's land."
  if relations[n][target].status=="accord":return "%s is your ally." % factions[target].name
- if day<=OPENING_TRUCE:return "Opening truce: strikes unlock on day %d." % (OPENING_TRUCE+1)
+ if not truce_over(n,target):return "Opening truce: strikes unlock on day %d." % (truce_day(n,target)+1)
+ if kind=="jammer" and int(factions[target].get("jammed_until",-99))+JAM_IMMUNITY_DAYS>day:return "%s's signals recover first: it can be jammed again on day %d." % [factions[target].name,int(factions[target].jammed_until)+JAM_IMMUNITY_DAYS+1]
  if kind=="airstrike" and nearest_building_km(n,"airfield",id)>float(w.reach_km):return "Out of range: build an Airfield closer to the target."
  if w.get("coastal",false) and not world.near_water(id,km(6.0)):return "Naval Groups only reach land near the coast." if map_kind=="world" else "Naval Groups only reach land within 6 km of a big river or the bay."
  return ""
@@ -1072,7 +1131,12 @@ func ai(n:int):
   var shore=boat_target(n)
   if shore>=0:choices.append({"w":95 if neutral.size()<40 else 30,"kind":"claim","id":shore})
  if hq_level(n)<HQ_MAX_LEVEL and day>=5 and hq_upgrade_issue(n).is_empty():choices.append({"w":72,"kind":"hq_upgrade","id":0})
- var available=land.filter(func(id):return cells[id].job.is_empty() and cells[id].buildings.is_empty() and int(cells[id].settle_until)<=day)
+ # Sample open spots instead of scanning all of a big nation's land every turn
+ # (the full scan took about 30 ms for a large nation and caused hitches).
+ var available=[]
+ for attempt in range(mini(land.size(),120)):
+  var c=int(land[rng.randi_range(0,land.size()-1)])
+  if cells[c].job.is_empty() and cells[c].buildings.is_empty() and int(cells[c].settle_until)<=day:available.append(c)
  for kind in PLAYABLE_BUILDINGS:
   if available.is_empty() or not can_pay(n,build_cost(n,kind)):continue
   var weight=36
@@ -1086,6 +1150,10 @@ func ai(n:int):
    for attempt in range(60 if map_kind=="world" else 25):
     var c=available[rng.randi_range(0,available.size()-1)]
     if world.can_dock(c):spot=c;break
+   if spot<0 and map_kind=="world" and not world.coast_cells.is_empty():
+    for attempt in range(200):
+     var c=int(world.coast_cells[rng.randi_range(0,world.coast_cells.size()-1)])
+     if int(cells[c].owner)==n and cells[c].job.is_empty() and cells[c].buildings.is_empty() and int(cells[c].settle_until)<=day and world.can_dock(c):spot=c;break
    if spot<0:continue
    weight=34 if building_count(n,kind)<2 else 12
    if map_kind=="world" and kind=="port" and building_count(n,"port")==0 and neutral.size()<40:weight=120
@@ -1099,7 +1167,7 @@ func ai(n:int):
     if not offers.has(n) and alliance_terms(n,0).accept:choices.append({"w":70 if v.trait=="Diplomat" else 45,"kind":"invite_player","id":m})
    elif alliance_terms(m,n).accept and alliance_terms(n,m).accept:choices.append({"w":66 if v.trait=="Diplomat" else 40,"kind":"alliance","id":m})
    if int(r.trust)<60 and int(v.funds)>AID_COST*5:choices.append({"w":50 if v.trait=="Diplomat" else 24,"kind":"aid","id":m})
-   if day>OPENING_TRUCE and not border(n,m).is_empty() and available_troops(n)>450:
+   if truce_over(n,m) and not border(n,m).is_empty() and available_troops(n)>450:
     if n in [1,3,6] and tension<64:choices.append({"w":90 if neutral.is_empty() else 56,"kind":"war","id":m})
     # Harder AI goes after neighbors much weaker than itself, including the player.
     if day>=PREY_FROM_DAY[difficulty] and total_soldiers(m)<total_soldiers(n)*0.7 and tension<70:choices.append({"w":52+difficulty*10+(8 if m==0 else 0),"kind":"war","id":m})
@@ -1172,12 +1240,18 @@ func check_end():
  if not founded:return
  if owned(0).is_empty():ending="Government in exile"
  elif not sandbox and territory_percent(0)>=50.0:ending="Regional leadership"
- elif not sandbox and day>=35 and allies(0).size()>=3 and alliance_territory_percent(0)>=50.0:ending="The new accord"
+ elif not sandbox and day>=35 and allies(0).size()>=3 and alliance_territory_percent(0)>=50.0 and leads_alliance(0):ending="The new accord"
  elif not sandbox and day>=CAMPAIGN_LIMIT:
   ending="Regional leadership" if score(0)>=range(1,faction_count()).map(func(i):return score(i)).max() else "A divided region"
+func leads_alliance(n:int)->bool:
+ # "Lead an alliance": you must hold at least as much land as every ally.
+ var mine=territory_percent(n)
+ for k in allies(n):
+  if territory_percent(k)>mine:return false
+ return mine>0.0
 func goal_text()->String:
  if sandbox:return "Sandbox: no time limit. Grow as large as you like."
- return "How to win: control half of the map, or lead an alliance of 4+ nations that together holds half the map (from day 35). Otherwise the biggest score on day %d wins." % CAMPAIGN_LIMIT
+ return "How to win: control half of the map, or lead an alliance of 4+ nations that together holds half the map, as its biggest member (from day 35). Otherwise the biggest score on day %d wins." % CAMPAIGN_LIMIT
 func leader()->int:
  var best=-1
  for k in range(faction_count()):
@@ -1209,6 +1283,9 @@ func cash_step(day_fraction:float):
 func tick(recruit_daily:bool=true):
  if not founded or not ending.is_empty():return
  day+=1;settle_expired();grow_tribes()
+ for f in fronts.duplicate():home_guard_clash(f)
+ if difficulty==0 and day==RELAXED_GRACE_DAY-3:dispatch("Safe start ends in 3 days: rivals can attack you from day %d." % (RELAXED_GRACE_DAY+1))
+ if difficulty==0 and day==RELAXED_GRACE_DAY+1:dispatch("Your safe start is over. Rivals can attack you now.")
  if recruit_daily:recruit_step(1.0)
  for n in offers.keys():
   if int(offers[n])<=day:offers.erase(n)
@@ -1245,7 +1322,9 @@ func tick(recruit_daily:bool=true):
      change_owner(id,a);c.settle_until=day+4;mark_settling(id);c.job={};dispatch(factions[a].name+" secured a disputed sector.")
   if c.buildings.is_empty() and c.job.is_empty() and c.contest.is_empty() and (int(c.owner)<0 or int(factions[int(c.owner)].hq)!=id):facility_points.erase(id)
  for n in range(1,faction_count()):
-  if (day+n)%[2,1,1,1][difficulty]==0:ai(n)
+  if (day+n)%[2,1,1,1][difficulty]==0:
+   if spread_ai:ai_queue.append(n)
+   else:ai(n)
  var conflicts=0;var accords=0;var stocks=0
  for i in range(faction_count()):
   stocks+=factions[i].stock
