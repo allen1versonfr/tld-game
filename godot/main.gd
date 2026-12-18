@@ -45,8 +45,8 @@ var expand_accumulator=0.0
 var hud_accumulator=0.0
 const EXPANSION_PULSE=0.075
 const DAY_DURATION=6.0
-const SAVE_PATH="user://tld_save_v090.json"
-const OLDER_SAVES=["user://tld_save_v080.json","user://tld_save_v070.json","user://tld_save_v061.json","user://tld_save_v060.json","user://tld_save_v050.json","user://tld_save_v044.json","user://tld_save_v042.json","user://tld_save_v04.json","user://tld_save_v03.json"]
+const SAVE_PATH="user://tld_save_v0100.json"
+const OLDER_SAVES=["user://tld_save_v090.json","user://tld_save_v080.json","user://tld_save_v070.json","user://tld_save_v061.json","user://tld_save_v060.json","user://tld_save_v050.json","user://tld_save_v044.json","user://tld_save_v042.json","user://tld_save_v04.json","user://tld_save_v03.json"]
 var updater
 var update_button:Button
 var update_status:Label
@@ -151,7 +151,7 @@ func short_number(value:int)->String:
 func _ready():
  theme=theme_make()
  sound=Sound.new();add_child(sound)
- sim.reset("Capital Republic",colors[0],1,false,Time.get_ticks_msec())
+ sim.reset("Capital Republic",colors[0],1,false,Time.get_ticks_msec(),"world")
  # v0.7: the map fills the window; everything else floats over it in small boxes.
  map_panel=PanelContainer.new();map_panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new());map_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);add_child(map_panel)
  map_view=StrategyMap.new();map_view.sim=sim;map_view.font=ui_font;map_view.custom_minimum_size=Vector2(350,350);map_panel.add_child(map_view);map_view.sector_clicked.connect(on_sector);map_view.building_placed.connect(on_building_placed);map_view.sector_right_clicked.connect(on_sector_right)
@@ -179,6 +179,9 @@ var goal_marker:ColorRect
 var leader_label:Label
 var tips_panel:PanelContainer
 var command_bar:PanelContainer
+var hq_panel:PanelContainer
+var hq_box:VBoxContainer
+var map_choice:OptionButton
 func header(parent:Node,txt:String,col:String="8fa6ab")->Label:
  var l=lbl(txt,11,col);l.add_theme_font_override("font",ui_font_bold);parent.add_child(l);return l
 func big(parent:Node,txt:String,size_px:int,col:String)->Label:
@@ -344,7 +347,35 @@ func build_hud(hud:Control):
  decision_panel=PanelContainer.new();decision_panel.custom_minimum_size.x=440;decision_panel.add_theme_stylebox_override("panel",style("15242cf4","d9b06d",12,16));decision_panel.visible=false;hud.add_child(decision_panel)
  decision_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP);decision_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;decision_panel.offset_top=24
  decision_box=vbox(decision_panel,8)
+ # ---- HQ upgrade: click your HQ for a Yes/No box.
+ hq_panel=PanelContainer.new();hq_panel.custom_minimum_size.x=380;hq_panel.add_theme_stylebox_override("panel",style("15242cf4","f4d093",12,16));hq_panel.visible=false;hud.add_child(hq_panel)
+ hq_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP);hq_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH;hq_panel.offset_top=24
+ hq_box=vbox(hq_panel,8)
  hud.move_child(shop_panel,-1) # The shop sits on top of the news and hints.
+func show_hq_prompt():
+ # One click on your HQ: price, what you get, Yes or No.
+ clear(hq_box)
+ var f=sim.factions[0];var level=sim.hq_level(0)
+ hq_box.add_child(lbl("HEADQUARTERS",13,"e7bd78"))
+ hq_box.add_child(lbl("Level %d" % level,22,"f4e2bb"))
+ if level>=sim.HQ_MAX_LEVEL:
+  hq_box.add_child(text_block("Your headquarters is at the top level (%d)." % sim.HQ_MAX_LEVEL,15,"d6e6e1"))
+  button(hq_box,"OK",func():hq_panel.visible=false)
+ elif int(f.hq_upgrade_end)>0:
+  hq_box.add_child(text_block("Upgrade to level %d is underway. Ready on day %d." % [level+1,int(f.hq_upgrade_end)],15,"d6e6e1"))
+  button(hq_box,"OK",func():hq_panel.visible=false)
+ else:
+  var cost=sim.hq_upgrade_cost(0)
+  hq_box.add_child(text_block("Upgrade to level %d?\nYou get +$%d/day, +%s soldier cap and +%d recruits/day. Takes 2 days." % [level+1,sim.HQ_CASH,format_number(sim.HQ_CAPACITY),sim.HQ_RECRUIT],15,"d6e6e1"))
+  var issue=sim.hq_upgrade_issue(0)
+  var yes=button(hq_box,"YES  ·  $%s" % format_number(cost),func():
+   if sim.upgrade_hq(0):sound.cue("build");notify("Headquarters upgrade started. Ready in 2 days.")
+   else:notify(sim.hq_upgrade_issue(0),true)
+   hq_panel.visible=false;refresh(),not issue.is_empty())
+  yes.add_theme_font_size_override("font_size",16)
+  if not issue.is_empty():hq_box.add_child(text_block(issue if not issue.begins_with("Needs") else "You need $%s more." % format_number(cost-int(f.funds)),13,"f2b3a4"))
+  button(hq_box,"NO",func():hq_panel.visible=false)
+ hq_panel.visible=true;sound.cue("click")
 func menu_pick(id:int):
  match id:
   0:save_game()
@@ -413,11 +444,11 @@ func set_tool(k:String):
  if not sim.founded:
   notify("Found your nation first.",true);return
  sound.cue("click")
- tool=k;map_view.tool=k
+ tool=k;map_view.tool=k;map_view.aim=-1
  if k.begins_with("weapon:"):
   var wk=k.substr(7)
   mode_label.text="Aiming: "+sim.WEAPONS[wk].name+"  ·  Esc to cancel"
-  notify("Click a rival's land to use %s ($%s). Esc cancels." % [sim.WEAPONS[wk].name,format_number(sim.weapon_cost(0,wk))])
+  notify("Click a rival's land to aim %s ($%s), then click again inside the circle to fire. Esc cancels." % [sim.WEAPONS[wk].name,format_number(sim.weapon_cost(0,wk))])
   refresh_build_info();map_view.queue_redraw();return
  mode_label.text="Mode: "+(sim.BUILDINGS[k].name if sim.BUILDINGS.has(k) else "Command" if k=="expand" else k.capitalize())
  notify("Click land to start a spreading wave. Your HQ remains the center of your nation." if k=="expand" else "Select open owned land for "+sim.BUILDINGS[k].name+"." if sim.BUILDINGS.has(k) else "Click an opposing border point." if k=="contest" else "Select a point to inspect it.")
@@ -444,7 +475,7 @@ func refresh_build_info():
  if build_info_label==null:return
  var k=hovered_building if sim.BUILDINGS.has(hovered_building) else tool
  if not sim.BUILDINGS.has(k):
-  build_info_label.text="Drag a building icon onto your land."
+  build_info_label.text="Click a building, then click your land to place it."
   build_info_label.add_theme_color_override("font_color",Color("b7cbc8"));return
  var b=sim.BUILDINGS[k];var issue=sim.building_unlock_issue(0,k)
  build_info_label.text="%s · $%s · %d days — %s%s" % [b.name,format_number(sim.build_cost(0,k)),int(b.days),b.detail,"  "+issue if not issue.is_empty() else ""]
@@ -467,24 +498,37 @@ func on_sector(id:int):
  if not sim.founded:
   if sim.establish(0,id):
    sound.cue("found")
-   tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";map_view.focus_on(sim.world.sectors[id].center);set_speed(1);notify("Nation founded. Click land to spread your border; drag facilities onto your territory.")
+   tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";map_view.focus_on(sim.world.sectors[id].center);set_speed(1);notify("Nation founded. Click land to spread your border. To build, click a building below, then click your land.")
   else:notify("That area already belongs to a rival.",true)
  elif not sim.ending.is_empty():return
  elif tool=="expand":
   if sim.begin_expansion(id):sound.cue("order");notify(sim.expansion_message)
-  elif sim.cells[id].owner==0:notify("Owned territory. Drag a building onto it or select a new neutral destination.")
+  elif sim.cells[id].owner==0 and int(sim.factions[0].hq)==id:show_hq_prompt()
+  elif sim.cells[id].owner==0:notify("Your land. Click a building below, then click here to place it. Click your HQ to upgrade it.")
   else:notify(sim.order_error,true)
  elif tool=="contest":
   if sim.contest(0,id):sound.cue("alert");notify(sim.expansion_message)
   else:notify(sim.order_error if not sim.order_error.is_empty() else "Choose rival territory.",true)
  elif tool.begins_with("weapon:"):
   var wk=tool.substr(7)
-  if sim.use_weapon(0,wk,id):
-   sound.cue("alert");notify(sim.events[0].text if not sim.events.is_empty() else sim.WEAPONS[wk].name+" used.")
-   tool="expand";map_view.tool=tool;mode_label.text="Mode: Command"
-  else:notify(sim.order_error if not sim.order_error.is_empty() else sim.weapon_issue(0,wk,id),true)
+  if map_view.aim_confirms(wk,id):
+   # Second click inside the locked circle: fire.
+   var at=map_view.aim
+   if sim.use_weapon(0,wk,at):
+    sound.cue("alert");notify(sim.events[0].text if not sim.events.is_empty() else sim.WEAPONS[wk].name+" used.")
+    tool="expand";map_view.tool=tool;map_view.aim=-1;mode_label.text="Mode: Command"
+   else:notify(sim.order_error if not sim.order_error.is_empty() else sim.weapon_issue(0,wk,at),true)
+  else:
+   # First click: lock the target and show the area, price and odds.
+   var issue=sim.weapon_issue(0,wk,id)
+   if issue.is_empty():
+    map_view.aim=id;sound.cue("click")
+    mode_label.text="Confirm: "+sim.WEAPONS[wk].name+"  ·  click inside the circle"
+    notify("Target locked. Click inside the circle to fire %s ($%s), or Esc to cancel." % [sim.WEAPONS[wk].name,format_number(sim.weapon_cost(0,wk))])
+   else:notify(issue,true)
+  map_view.queue_redraw()
  elif sim.BUILDINGS.has(tool):
-  if sim.build(0,id,tool):complete_placement(id,tool);return
+  if sim.build(0,id,tool,map_view.click_world):complete_placement(id,tool);return
   else:notify(sim.build_issue(0,id,tool),true)
  tab="sector";refresh()
 func on_sector_right(id:int):
@@ -532,7 +576,7 @@ func refresh_resources():
   var issue=sim.building_unlock_issue(0,k)
   card.set_state("$"+short_number(sim.build_cost(0,k)),sim.building_count(0,k),issue.is_empty(),tool==k)
   card.text=""
-  card.tooltip_text="%s · $%s\n%s · %s\n%s" % [sim.BUILDINGS[k].name,format_number(sim.build_cost(0,k)),sim.BUILDINGS[k].short,sim.BUILDINGS[k].detail,"Drag onto your land, or press %s then click." % card.hotkey if issue.is_empty() else issue]
+  card.tooltip_text="%s · $%s\n%s · %s\n%s" % [sim.BUILDINGS[k].name,format_number(sim.build_cost(0,k)),sim.BUILDINGS[k].short,sim.BUILDINGS[k].detail,"Click it (or press %s), then click your land." % card.hotkey if issue.is_empty() else issue]
  if shop_panel!=null and shop_panel.visible:refresh_shop()
  refresh_build_info()
  refresh_orders()
@@ -681,7 +725,7 @@ func render_right():
     if c.owner==-1 and sim.founded:
      right_box.add_child(text_block("Click neutral land to commit soldiers to a spreading local front."))
     elif c.owner==0:
-     right_box.add_child(text_block("Drag facilities from the bottom palette to any open area you control."))
+     right_box.add_child(text_block("Click a building in the bottom bar, then click any open area you control."))
      if not sim.hq_active(0):
       var issue=sim.hq_rebuild_issue(0,selected)
       button(right_box,"Reestablish HQ · $%d" % sim.HQ_REBUILD_COST,func():op(func():return sim.rebuild_hq(0,selected),"Headquarters reestablished."),not issue.is_empty())
@@ -858,7 +902,7 @@ func close_overlay():
  if overlay!=null:overlay.queue_free();overlay=null
  overlay_type=""
 func show_setup():
- create_overlay("Found a nation","Pick a name and color, then click any empty land to place your headquarters. Click land to spread, drag buildings onto your land, and answer the decisions that pop up.\n\n"+sim.goal_text(),"setup")
+ create_overlay("Found a nation","Pick a name and color, then click any empty land to place your headquarters. Click land to spread, click a building then your land to build, and answer the decisions that pop up.\n\n"+sim.goal_text(),"setup")
  start_name=LineEdit.new();start_name.text="Capital Republic";start_name.max_length=32;start_name.placeholder_text="Faction name";overlay_box.add_child(start_name)
  color_choice=OptionButton.new()
  for name_text in ["Turquoise","Crimson","Royal blue","Gold","Purple","Lime","Orange","Ivory"]:color_choice.add_item(name_text)
@@ -867,8 +911,9 @@ func show_setup():
  for text in sim.DIFFICULTY_NAMES:difficulty_choice.add_item(text)
  difficulty_choice.select(1);overlay_box.add_child(difficulty_choice)
  mode_choice=OptionButton.new();mode_choice.add_item("Story campaign");mode_choice.add_item("Sandbox");overlay_box.add_child(mode_choice)
+ map_choice=OptionButton.new();map_choice.add_item("New world · 5 continents, seas and islands");map_choice.add_item("Classic · Washington, D.C. region");overlay_box.add_child(map_choice)
  button(overlay_box,"Begin · choose headquarters",func():
-  sim.reset(start_name.text,colors[color_choice.selected],difficulty_choice.selected,mode_choice.selected==1,Time.get_ticks_usec());accumulator=0.0;expand_accumulator=0.0;map_view.fit();selected=-1;map_view.selected=-1;tab="sector";tool="expand";map_view.tool=tool;mode_label.text="Found your nation";close_overlay();notify("Choose any vacant area to found your nation.");set_commit(sim.commit_percent);refresh())
+  sim.reset(start_name.text,colors[color_choice.selected],difficulty_choice.selected,mode_choice.selected==1,Time.get_ticks_usec(),"world" if map_choice.selected==0 else "capital");accumulator=0.0;expand_accumulator=0.0;map_view.fit();selected=-1;map_view.selected=-1;tab="sector";tool="expand";map_view.tool=tool;mode_label.text="Found your nation";close_overlay();notify("Choose any vacant area to found your nation.");set_commit(sim.commit_percent);refresh())
  if not save_path().is_empty():button(overlay_box,"Continue saved campaign",load_game)
  if sim.founded:button(overlay_box,"Return to current game",func():close_overlay();set_speed(last_speed))
 func show_end():
@@ -894,7 +939,7 @@ func load_game():
  if not data is Dictionary or not sim.restore(data):notify("Incompatible save.");return
  close_overlay();accumulator=0.0;expand_accumulator=0.0;map_view.fit();selected=int(sim.factions[0].hq);map_view.selected=selected;tab="sector";tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";set_commit(sim.commit_percent);refresh();set_speed(0);notify("Campaign restored. Press 1× to resume.")
 func export_feedback():
- var path="user://playtest-v0.9.0.json"
+ var path="user://playtest-v0.10.0.json"
  var f=FileAccess.open(path,FileAccess.WRITE)
  if f==null:return
  f.store_string(JSON.stringify({"day":sim.day,"stats":sim.stats,"tension":sim.tension,"ending":sim.ending,"story":sim.story_choices},"\t"))
@@ -945,7 +990,9 @@ func _unhandled_key_input(event):
    KEY_I:set_tool("inspect")
    KEY_C:set_tool("expand")
    KEY_ESCAPE:
-    if tool!="expand" or shop_panel.visible:
+    if hq_panel.visible:hq_panel.visible=false
+    elif map_view.aim>=0:map_view.aim=-1;mode_label.text="Aiming: "+sim.WEAPONS[tool.substr(7)].name+"  ·  Esc to cancel";notify("Target cleared. Click to aim again, or Esc to stop.");map_view.queue_redraw()
+    elif tool!="expand" or shop_panel.visible:
      shop_panel.visible=false;tips_panel.visible=true;tool="expand";map_view.tool=tool;mode_label.text="Mode: Command";notify("Cancelled.");map_view.queue_redraw()
     else:stop_expansion()
    KEY_X:set_tool("contest")
