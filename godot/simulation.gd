@@ -75,6 +75,8 @@ var next_alliance_id=1
 var peace_offers:Dictionary={}
 # AI demands to the player: nation -> {"kind":"tribute"|"surrender","amount":dollars,"until":day}
 var last_attack_on_player:Dictionary={}
+# Neutral local groups: troops and remaining land, indexed like world.tribes.
+var tribes:Array=[]
 var demands:Dictionary={}
 var stats = {"claims":0,"builds":0,"research":0,"contests":0,"accords":0,"projects":0}
 var seed_value = 1
@@ -97,7 +99,7 @@ var next_front_id=1
 var commit_percent=35
 var offers:Dictionary={}
 const OPENING_TRUCE=7
-const CAMPAIGN_LIMIT=120
+const CAMPAIGN_LIMIT=160
 const MAX_FRONTS=4
 # v0.6.1 has 1.61x more points than v0.6.0 (2.87x v0.5) over the same area.
 # Capacity/income per area scale with it; spreading per second deliberately does not,
@@ -107,7 +109,8 @@ const DENSITY_SCALE=17.49
 const AREA_UNIT=281.0
 const TARGET_RADIUS=3
 # Grids that already covered today's geographic extent (v0.5.0, v0.6.0).
-const SAME_EXTENT_GRIDS=[Vector2i(264,168),Vector2i(352,224)]
+# Grids that covered the v0.5-v0.7 map extent (world.MID_LAND).
+const SAME_EXTENT_GRIDS=[Vector2i(264,168),Vector2i(352,224),Vector2i(448,284)]
 const DIFFICULTY_NAMES=["Relaxed","Standard","Challenging","Brutal"]
 const AI_INCOME=[0.9,1.05,1.25,1.5]
 # Day from which rivals start hunting much weaker neighbors (never on Relaxed).
@@ -122,9 +125,35 @@ func update_frontier_point(id:int):
  for nb in world.sectors[id].neighbors:
   var n=int(cells[nb].owner)
   if n>=0 and n!=owner:frontier_cache[n][id]=true
+func init_tribes():
+ tribes=[]
+ for t in world.tribes:tribes.append({"troops":roundi(int(t.cells)*float(t.density)),"cells":int(t.cells)})
+func count_tribes():
+ if tribes.size()!=world.tribes.size():init_tribes()
+ for t in tribes:t.cells=0
+ for id in range(cells.size()):
+  if int(cells[id].owner)==-1:tribes[world.tribe_of[id]].cells+=1
+func tribe_at(id:int)->int:
+ return world.tribe_of[id] if id>=0 and id<cells.size() and int(cells[id].owner)==-1 else -1
+func tribe_defense(t:int)->int:
+ # Extra soldiers it costs to take one point of this group's land.
+ if t<0 or t>=tribes.size() or int(tribes[t].cells)<=0:return 0
+ return roundi(float(tribes[t].troops)/float(tribes[t].cells))
+func tribe_name(t:int)->String:return str(world.tribes[t].name) if t>=0 and t<world.tribes.size() else ""
+func grow_tribes():
+ # Local groups slowly rebuild their defenders, up to their starting strength.
+ for t in range(tribes.size()):
+  var cap=roundi(int(tribes[t].cells)*float(world.tribes[t].density))
+  if int(tribes[t].troops)<cap:tribes[t].troops=mini(cap,int(tribes[t].troops)+maxi(1,int(tribes[t].cells)/40))
 func change_owner(id:int,n:int):
  var old=int(cells[id].owner)
  if old==n:return
+ if old==-1 and not tribes.is_empty():
+  var t=world.tribe_of[id];tribes[t].cells-=1
+  if int(tribes[t].cells)<=0:
+   tribes[t].troops=0
+   if n==0:dispatch("The %s joined your nation." % tribe_name(t))
+ elif n==-1 and not tribes.is_empty():tribes[world.tribe_of[id]].cells+=1
  var point:Vector2=world.sectors[id].center
  if old>=0:
   owned_cache[old].erase(id);center_sums[old]-=point
@@ -160,6 +189,7 @@ func rebuild_ownership():
   if not cells[id].buildings.is_empty() or not cells[id].job.is_empty() or not cells[id].contest.is_empty() or (n>=0 and int(factions[n].hq)==id):facility_points[id]=true
   if int(cells[id].get("settle_until",0))>day:mark_settling(id)
  for id in range(cells.size()):update_frontier_point(id)
+ count_tribes()
 func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, seed_number: int = 12345):
  seed_value = seed_number
  rng.seed = seed_number
@@ -177,6 +207,7 @@ func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, 
  factions[4].research=48
  for _i in world.sectors.size():
   cells.append({"owner":-1,"buildings":[],"positions":[],"job":{},"contest":{},"settle_until":0})
+ init_tribes()
  for i in range(faction_count()):
   var row = []
   for j in range(faction_count()):
@@ -451,7 +482,10 @@ func capture_front_point(f:Dictionary,id:int)->bool:
   cells[id].job={};cells[id].contest={}
   if n==0:stats.contests+=1
  else:
+  var t=world.tribe_of[id];var extra=tribe_defense(t)
+  cost+=extra
   if int(f.troops)<cost:return false
+  tribes[t].troops=maxi(0,int(tribes[t].troops)-extra)
   if n==0:stats.claims+=1
  f.troops-=cost
  change_owner(id,n)
@@ -466,7 +500,7 @@ func expansion_step(budget:int=3)->int:
   if owned(n).is_empty() or (enemy>=0 and (owned(enemy).is_empty() or relations[n][enemy].status!="war")):
    recall_front(int(f.id),"Front closed");continue
   var speed_bonus=maxf(0.4,1.0+0.3*upgrade_level(n,"logistics"))
-  var steps=roundi(mini(budget*7,5+int(f.troops)/80)*speed_bonus)
+  var steps=roundi(mini(budget*10,6+int(f.troops)/60)*speed_bonus)
   var candidates=wave_candidates(f,steps)
   if candidates.is_empty():
    recall_front(int(f.id),"No open frontier");continue
@@ -947,7 +981,7 @@ func cash_step(day_fraction:float):
   cash_credit[n]=credit-payment
 func tick(recruit_daily:bool=true):
  if not founded or not ending.is_empty():return
- day+=1;settle_expired()
+ day+=1;settle_expired();grow_tribes()
  if recruit_daily:recruit_step(1.0)
  for n in offers.keys():
   if int(offers[n])<=day:offers.erase(n)
@@ -995,23 +1029,27 @@ func tick(recruit_daily:bool=true):
  check_end()
  if ending.is_empty():queue_decisions()
 func snapshot()->Dictionary:
- return {"version":"0.7","grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers,"peace_offers":peace_offers,"demands":demands,"alliances":alliances,"next_alliance_id":next_alliance_id,"pending_decision":pending_decision,"decision_defer_until":decision_defer_until,"recruit_credit":recruit_credit,"cash_credit":cash_credit}
+ return {"version":"0.8","grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers,"peace_offers":peace_offers,"demands":demands,"alliances":alliances,"next_alliance_id":next_alliance_id,"pending_decision":pending_decision,"decision_defer_until":decision_defer_until,"recruit_credit":recruit_credit,"cash_credit":cash_credit,"tribes":tribes.map(func(t):return int(t.troops))}
 func same_extent_grid(old_cols:int)->bool:
- return old_cols==world.COLS or SAME_EXTENT_GRIDS.any(func(g):return g.x==old_cols)
+ return SAME_EXTENT_GRIDS.any(func(g):return g.x==old_cols)
 func grid_extent(old_cols:int)->Rect2:
  # v0.5+ grids already covered today's extent; earlier grids covered the smaller one.
- return world.LAND if same_extent_grid(old_cols) else world.LEGACY_LAND
+ if old_cols==world.COLS:return world.LAND
+ return world.MID_LAND if same_extent_grid(old_cols) else world.LEGACY_LAND
 func migrated_id(id:int,old_cols:int,old_rows:int)->int:
  if id<0 or id>=old_cols*old_rows:return -1
  var col=id%old_cols;var row=id/old_cols
  var extent=grid_extent(old_cols)
  return world.hit(world.geo(extent.position.x+(float(col)+0.5)/old_cols*extent.size.x,extent.end.y-(float(row)+0.5)/old_rows*extent.size.y))
 func migrate_position(pos:Array,old_cols:int)->Vector2:
- if same_extent_grid(old_cols):return Vector2(float(pos[0]),float(pos[1]))
+ if old_cols==world.COLS:return Vector2(float(pos[0]),float(pos[1]))
+ if same_extent_grid(old_cols):
+  var mid=world.MID_LAND
+  return world.geo(mid.position.x+float(pos[0])/world.WIDTH*mid.size.x,mid.end.y-float(pos[1])/world.MID_HEIGHT*mid.size.y)
  var extent=world.LEGACY_LAND
  return world.geo(extent.position.x+float(pos[0])/1080.0*extent.size.x,extent.end.y-float(pos[1])/(682.0 if old_cols==64 else 670.0)*extent.size.y)
 func restore(data:Dictionary)->bool:
- if data.get("version","") not in ["0.3","0.4","0.6","0.7"] or not data.has_all(["day","tension","factions","cells","relations","events","stats","story_index","pending_story","story_choices","rng_state","founded","difficulty","sandbox","ending"]):return false
+ if data.get("version","") not in ["0.3","0.4","0.6","0.7","0.8"] or not data.has_all(["day","tension","factions","cells","relations","events","stats","story_index","pending_story","story_choices","rng_state","founded","difficulty","sandbox","ending"]):return false
  var old_cols=int(data.get("grid_cols",64));var old_rows=int(data.get("grid_rows",40))
  if not ((old_cols==64 and old_rows==40) or (old_cols==96 and old_rows==60) or (old_cols==144 and old_rows==90) or SAME_EXTENT_GRIDS.has(Vector2i(old_cols,old_rows)) or (old_cols==world.COLS and old_rows==world.ROWS)):return false
  if not data.factions is Array or data.factions.size() not in [6,FACTIONS.size()] or not data.cells is Array or data.cells.size()!=old_cols*old_rows or not data.relations is Array or data.relations.size()!=data.factions.size():return false
@@ -1092,6 +1130,13 @@ func restore(data:Dictionary)->bool:
  if pending_decision>=0 and pending_decision!=int(factions[0].decision_index):pending_decision=-1
  decision_defer_until=int(data.get("decision_defer_until",0))
  restore_alliances(data.get("alliances",null))
+ # Neutral groups: counts come from the map; troops from the save when present.
+ init_tribes();count_tribes()
+ var saved_tribes=data.get("tribes",null)
+ if saved_tribes is Array and saved_tribes.size()==tribes.size() and int(data.get("grid_cols",0))==world.COLS:
+  for t in range(tribes.size()):tribes[t].troops=clampi(int(saved_tribes[t]),0,int(tribes[t].cells)*3)
+ else:
+  for t in range(tribes.size()):tribes[t].troops=roundi(int(tribes[t].cells)*float(world.tribes[t].density))
  next_alliance_id=maxi(int(data.get("next_alliance_id",1)),alliances.reduce(func(top,a):return maxi(top,int(a.id)+1),1))
  return true
 func restore_alliances(saved):

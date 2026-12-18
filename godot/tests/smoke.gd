@@ -10,7 +10,8 @@ func _initialize():
 func run():
  var sim=Sim.new()
  sim.reset("Test nation","63c9b1",1,false,12)
- check(sim.cells.size()==127232,"127232 invisible ownership points over the same metro extent")
+ check(sim.cells.size()==194400,"194400 invisible ownership points over the wider region")
+ check(sim.world.tribes.size()>=80 and sim.tribes.size()==sim.world.tribes.size(),"neutral land is split into local groups")
  check(sim.faction_count()==8 and sim.factions.map(func(f):return f.color).size()==8,"eight powers")
  var palette={}
  for f in sim.factions:palette[f.color]=true
@@ -111,7 +112,7 @@ func run():
  for i in range(legacy.factions.size()):legacy.factions[i].hq=0 if i==0 else -1
  var scaled=Sim.new()
  check(scaled.restore(legacy),"migrate original 64x40 map save")
- check(scaled.cells.size()==127232 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
+ check(scaled.cells.size()==194400 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
  # Migrate the immediately previous 96×60 saves without warping facility positions.
  var prev=JSON.parse_string(JSON.stringify(ftest.snapshot()))
  prev.grid_cols=96;prev.grid_rows=60;prev.cells=[];prev.fronts=[]
@@ -246,6 +247,17 @@ func run():
  check(story.troop_regen(0)>regen,"recruitment decision raises recruiting")
  var saved_story=Sim.new()
  check(saved_story.restore(JSON.parse_string(JSON.stringify(story.snapshot()))) and saved_story.factions[0].decision_index==story.factions[0].decision_index and saved_story.upgrade_level(0,"logistics")==1,"decisions survive save")
+ # Neutral local groups defend their land and are absorbed when it is all taken.
+ var tribal=Sim.new();tribal.reset("Tribes","63c9b1",1,true,77);tribal.establish(0,0)
+ var edge=int(tribal.border(0,-1)[0]);var group=tribal.tribe_at(edge)
+ check(group>=0 and tribal.tribe_defense(group)>0 and not tribal.tribe_name(group).is_empty(),"neutral land belongs to a named group with defenders")
+ var before_troops=int(tribal.tribes[group].troops);var before_cells=int(tribal.tribes[group].cells)
+ var front={"owner":0,"enemy":-1,"troops":500,"last":-1,"progress":0}
+ check(tribal.capture_front_point(front,edge) and int(front.troops)<500-1 and int(tribal.tribes[group].troops)<before_troops and int(tribal.tribes[group].cells)==before_cells-1,"taking tribal land costs extra soldiers and weakens the group")
+ tribal.tribes[group].troops=0;tribal.tick()
+ check(int(tribal.tribes[group].troops)>0,"groups slowly rebuild defenders")
+ var tribe_save=Sim.new()
+ check(tribe_save.restore(JSON.parse_string(JSON.stringify(tribal.snapshot()))) and int(tribe_save.tribes[group].troops)==int(tribal.tribes[group].troops) and int(tribe_save.tribes[group].cells)==int(tribal.tribes[group].cells),"group strength survives save")
  # Negotiations: offers, counter-offers and AI demands.
  var talk=Sim.new();talk.reset("Talk","63c9b1",1,false,21);talk.establish(0,0);talk.day=20
  talk.factions[0].funds=3000;talk.set_rel(0,3,"neutral",40)
@@ -302,12 +314,14 @@ func run():
  v06.grid_cols=352;v06.grid_rows=224;v06.cells=[];v06.fronts=[]
  var v06_hq=110*352+150
  var v06_pos=Vector2(150.5/352*1800.0,110.5/224*1140.0)
+ var mid=pact.world.MID_LAND
+ var v06_expect=pact.world.geo(mid.position.x+v06_pos.x/1800.0*mid.size.x,mid.end.y-v06_pos.y/1140.0*mid.size.y)
  for id in range(352*224):
   var owner=0 if id in [v06_hq,v06_hq+1,v06_hq+352,v06_hq+353] else -1
   v06.cells.append({"owner":owner,"buildings":["civic"] if id==v06_hq else [],"positions":[[v06_pos.x,v06_pos.y]] if id==v06_hq else [],"job":{},"contest":{},"settle_until":0})
  for n in range(v06.factions.size()):v06.factions[n].hq=v06_hq if n==0 else -1
  var v06m=Sim.new()
- check(v06m.restore(v06) and v06m.building_count(0,"civic")==1 and v06m.world.sectors[int(v06m.factions[0].hq)].center.distance_to(v06_pos)<5.0,"migrate v0.6.0 map without moving the HQ")
+ check(v06m.restore(v06) and v06m.building_count(0,"civic")==1 and v06m.world.sectors[int(v06m.factions[0].hq)].center.distance_to(v06_expect)<6.0,"migrate v0.6.0 map without moving the HQ")
  check(v06m.alliance_name(0)==pact.alliance_name(0),"v0.6.0 alliances survive migration")
  # Harder difficulties are stricter in diplomacy and give rivals more soldiers.
  var easy=Sim.new();easy.reset("E","63c9b1",0,true,70)
@@ -325,6 +339,7 @@ func run():
  v05.version="0.4";v05.grid_cols=264;v05.grid_rows=168;v05.cells=[];v05.fronts=[]
  var v05_hq=80*264+100
  var v05_pos=Vector2(100.5/264*1800.0,80.5/168*1140.0)
+ var v05_expect=pact.world.geo(pact.world.MID_LAND.position.x+v05_pos.x/1800.0*pact.world.MID_LAND.size.x,pact.world.MID_LAND.end.y-v05_pos.y/1140.0*pact.world.MID_LAND.size.y)
  for id in range(264*168):
   var owner=0 if id in [v05_hq,v05_hq+1,v05_hq+264,v05_hq+265] else -1
   v05.cells.append({"owner":owner,"buildings":["industry"] if id==v05_hq else [],"positions":[[v05_pos.x,v05_pos.y]] if id==v05_hq else [],"job":{},"contest":{},"settle_until":0})
@@ -332,8 +347,8 @@ func run():
  var v05m=Sim.new()
  check(v05m.restore(v05),"migrate v0.5.0 map")
  var v05_new_hq=int(v05m.factions[0].hq)
- check(v05m.cells[v05_new_hq].owner==0 and v05m.building_count(0,"industry")==1 and v05m.world.sectors[v05_new_hq].center.distance_to(v05_pos)<6.0,"v0.5 HQ and building stay in place")
- check(v05m.owned(0).size()>=6,"v0.5 territory scales up to the finer grid")
+ check(v05m.cells[v05_new_hq].owner==0 and v05m.building_count(0,"industry")==1 and v05m.world.sectors[v05_new_hq].center.distance_to(v05_expect)<7.0,"v0.5 HQ and building stay in place")
+ check(v05m.owned(0).size()>=3,"v0.5 territory carries over to the wider map")
  # Instantiate the real scene and exercise UI path, all tabs and drawing.
  var main=load("res://main.tscn").instantiate()
  root.add_child(main)
@@ -375,7 +390,9 @@ func run():
  map_view.zoom_by(2.0,anchor);map_view._process(0.016)
  check(map_view.zoom>old_zoom and map_view.zoom<map_view.zoom_target,"camera zoom eases instead of snapping")
  map_view.zoom_by(100.0,anchor)
- check(map_view.zoom_target==16.0,"deeper map zoom")
+ check(map_view.zoom_target==24.0,"deeper map zoom")
+ map_view.zoom_by(0.001,anchor)
+ check(map_view.zoom_target<1.0,"zoom out past the whole map")
  map_view.fit()
  check(main.build_cards.size()==3,"only three simple buildings in the palette")
  check(not "influence_label" in main,"no influence counter")
@@ -397,10 +414,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.7.1"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.7.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.8.1"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.8.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.7.1"
+ var tag="v0.8.1"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -418,17 +435,17 @@ func run():
  archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
  var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
  var sha=FileAccess.get_sha256(fixture)
- var manifest={"schema":1,"tag":"v0.7.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ var manifest={"schema":1,"tag":"v0.8.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
  check(u.parse_manifest(manifest),"valid compressed manifest")
  check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
- check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.7.1/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.8.1/"+u.PACKAGE,"package uses fixed trusted URL")
  check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
  check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
  check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
  check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
  manifest.package.name="../evil.zip"
  check(not u.parse_manifest(manifest),"reject unexpected package path")
- manifest.package.name=u.PACKAGE;manifest.tag="v0.7.0"
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.8.0"
  check(not u.parse_manifest(manifest),"reject current version manifest")
  var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
  check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")
