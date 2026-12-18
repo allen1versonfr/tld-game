@@ -1084,7 +1084,12 @@ func ai(n:int):
   var shore=boat_target(n)
   if shore>=0:choices.append({"w":95 if neutral.size()<40 else 30,"kind":"claim","id":shore})
  if hq_level(n)<HQ_MAX_LEVEL and day>=5 and hq_upgrade_issue(n).is_empty():choices.append({"w":72,"kind":"hq_upgrade","id":0})
- var available=land.filter(func(id):return cells[id].job.is_empty() and cells[id].buildings.is_empty() and int(cells[id].settle_until)<=day)
+ # Sample open spots instead of scanning all of a big nation's land every turn
+ # (the full scan took about 30 ms for a large nation and caused hitches).
+ var available=[]
+ for attempt in range(mini(land.size(),120)):
+  var c=int(land[rng.randi_range(0,land.size()-1)])
+  if cells[c].job.is_empty() and cells[c].buildings.is_empty() and int(cells[c].settle_until)<=day:available.append(c)
  for kind in PLAYABLE_BUILDINGS:
   if available.is_empty() or not can_pay(n,build_cost(n,kind)):continue
   var weight=36
@@ -1098,6 +1103,10 @@ func ai(n:int):
    for attempt in range(60 if map_kind=="world" else 25):
     var c=available[rng.randi_range(0,available.size()-1)]
     if world.can_dock(c):spot=c;break
+   if spot<0 and map_kind=="world" and not world.coast_cells.is_empty():
+    for attempt in range(200):
+     var c=int(world.coast_cells[rng.randi_range(0,world.coast_cells.size()-1)])
+     if int(cells[c].owner)==n and cells[c].job.is_empty() and cells[c].buildings.is_empty() and int(cells[c].settle_until)<=day and world.can_dock(c):spot=c;break
    if spot<0:continue
    weight=34 if building_count(n,kind)<2 else 12
    if map_kind=="world" and kind=="port" and building_count(n,"port")==0 and neutral.size()<40:weight=120
