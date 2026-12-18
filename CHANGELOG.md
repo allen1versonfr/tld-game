@@ -1,3 +1,15 @@
+## v0.7.0 — Full-screen map, negotiations, decisions with real trade-offs
+
+- **The map fills the whole window.** Everything else floats on top in small boxes: a clock/menu box (top left) with a **goal bar** showing how close you are to holding 50% of the map and who leads; a nations ranking with your active attacks and Recall buttons (top right); a 5-line news feed (bottom left); a thin bottom bar with soldiers, attack %, dollars and building icons. Territory/Alliances/Economy/Log open as a drawer on the right only when you ask for them.
+- **Short numbers** everywhere (950 · 9.5k · 147k · 1.2M) and per-second rates for soldiers and dollars.
+- **Hover a nation** to see a card: name, at war/neutral/ally, soldiers, land %, and "Click: attack <name> with 1.4k". Empty land says "Expand with 1.4k".
+- **"X is attacking you!"** alert when a rival opens an attack on you.
+- **Negotiation screen.** Pick what you want (alliance, ceasefire, or "join my war" against a nation you choose), pick what you offer ($0–$1,000), and see live whether they would accept and why. If they refuse, they name their price ("Accept their price · $340"), or say no price will change their mind.
+- **AI demands.** A much stronger rival can demand tribute (Standard and harder) or offer peace for a payment while at war. Pay, refuse or negotiate. Refusing tribute means war. At most one demand per nation every 20 days.
+- **Story decisions now have real downsides** and come less often (Ali: "there's never any reason to reject them, they come up too often"). 7 decisions instead of 11, roughly every 12 days from day 8. Examples: supply depots spread faster but cost $6/day; factories give +$8/day but −8 trust; forts make your land harder to take but slow your spreading; the officer academy costs 10% of your soldiers; saying NO to the archive or academy hands it to your strongest rival. "Ask me later" now waits 5 days.
+- **Bolder map look:** stronger territory colors, thicker borders, calmer street pattern, and nation names that get bigger as the nation grows.
+- Saves: v0.6.x saves load; their decision progress is mapped onto the new, shorter list. New save file `tld_save_v070.json`; older files are kept.
+
 ## v0.6.1 — Bigger, slower, harder, more detailed map
 
 - **Bigger map, same real area:** 448×284 = 127,232 ownership points (1.61× v0.6.0) over the same D.C./Northern Virginia/Maryland extent.

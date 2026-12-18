@@ -131,6 +131,12 @@ func polygon(poly:PackedVector2Array)->PackedVector2Array:
  for p in poly:out.append(to_screen(p))
  return out
 func dot(p:Vector2,r:float,c:Color):draw_circle(to_screen(p),r,c)
+func short_text(value:int)->String:
+ var v=absi(value);var sign_text="-" if value<0 else ""
+ if v<1000:return sign_text+str(v)
+ if v<10000:return sign_text+("%.1fk" % (v/1000.0)).replace(".0k","k")
+ if v<1000000:return sign_text+"%dk" % (v/1000)
+ return sign_text+("%.1fM" % (v/1000000.0)).replace(".0M","M")
 func count_text(value:int)->String:
  var raw=str(value);var out=""
  for i in range(raw.length()):
@@ -262,7 +268,7 @@ func _draw():
  # Scale bar represents the width of the generalized geographic extent.
  var km=10.0 if zoom<2 else 5.0 if zoom<4 else 2.0 if zoom<8 else 1.0
  var width_km=w.WIDTH/w.MAP_WIDTH_KM*km*sc
- var scale_origin=Vector2(maxf(12,size.x-width_km-18),size.y-22)
+ var scale_origin=Vector2(maxf(12,size.x-width_km-18),size.y-150)
  draw_rect(Rect2(scale_origin-Vector2(8,17),Vector2(width_km+16,25)),Color("14252c"))
  draw_line(scale_origin,scale_origin+Vector2(width_km,0),Color("d9e5dd"),2)
  for r in [0.0,1.0]:draw_line(scale_origin+Vector2(width_km*r,-4),scale_origin+Vector2(width_km*r,4),Color("d9e5dd"),1.5)
@@ -291,25 +297,28 @@ func _draw():
   var center=sim.territory_center(n)
   # Try nearby positions for the two-line label as a single group.
   var title=sim.factions[n].name.to_upper().left(24)
-  var total=count_text(sim.total_soldiers(n))+" soldiers"
-  var width=maxf(font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x,font.get_string_size(total,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x)
+  var total=short_text(sim.total_soldiers(n))
+  # Bigger nations get bigger names, so the map reads at a glance.
+  var big=clampi(roundi(15+sqrt(sim.territory_percent(n))*4.5),17,40)
+  var small=clampi(roundi(big*0.72),14,28)
+  var width=maxf(font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,big).x,font.get_string_size(total,HORIZONTAL_ALIGNMENT_LEFT,-1,small).x)
   var placed=false
   for offset in [Vector2(0,-60),Vector2(0,45),Vector2(0,-92),Vector2(0,75),Vector2(-100,-62),Vector2(100,-62),Vector2(-100,45),Vector2(100,45),Vector2.ZERO]:
    var screen=to_screen(center)+offset
-   var area=Rect2(screen-Vector2(width/2+5,15),Vector2(width+10,56))
+   var area=Rect2(screen-Vector2(width/2+5,big*0.9),Vector2(width+10,big*2.6))
    if not Rect2(Vector2.ZERO,size).encloses(area):continue
    if drawn_label_rects.any(func(rect):return rect.intersects(area.grow(4))):continue
    drawn_label_rects.append(area)
-   label_at(title,to_world(screen),Color(sim.factions[n].color).lightened(0.37),17)
-   label_at(total,to_world(screen+Vector2(0,27)),Color("e0f6ed"),14)
+   label_at(title,to_world(screen),Color(sim.factions[n].color).lightened(0.37),big)
+   label_at(total,to_world(screen+Vector2(0,big*1.3)),Color("e0f6ed"),small)
    placed=true;break
   if not placed and n==0 and Rect2(Vector2.ZERO,size).has_point(to_screen(center)):
    # The player must retain a readable label even in dense, busy territory.
    var screen=(to_screen(center)+Vector2(0,-68)).clamp(Vector2(width/2+7,20),Vector2(maxf(width/2+7,size.x-width/2-7),maxf(20,size.y-50)))
    var area=Rect2(screen-Vector2(width/2+5,15),Vector2(width+10,52))
    draw_rect(area,Color("13272dcc"));drawn_label_rects.append(area)
-   label_at(title,to_world(screen),Color(sim.factions[n].color).lightened(0.37),17)
-   label_at(total,to_world(screen+Vector2(0,27)),Color("e0f6ed"),14)
+   label_at(title,to_world(screen),Color(sim.factions[n].color).lightened(0.37),big)
+   label_at(total,to_world(screen+Vector2(0,big*1.3)),Color("e0f6ed"),small)
  if zoom<2.5:
   label_at("MARYLAND",w.geo(-76.84,39.019),Color("e5efe5"),17,true)
   label_at("NORTHERN VIRGINIA",w.geo(-77.225,38.797),Color("e5efe5"),17,true)
@@ -352,12 +361,16 @@ func _draw():
   var c=sim.cells[hovered];var n=int(c.owner);var pos=to_screen(w.sectors[hovered].center)
   if tool=="expand" and n!=0:
    var available=roundi(sim.available_troops(0)*sim.commit_percent/100.0)
-   var hint="Spread with %d soldiers" % available
+   var hint=("Expand with %s" % short_text(available)) if n<0 else ("Attack %s with %s" % [sim.factions[n].name,short_text(available)])
    var valid=true
    if n>=0 and sim.day<=sim.OPENING_TRUCE:hint="Opening truce";valid=false
    elif n>=0 and sim.relations[0][n].status=="accord":hint="Your ally";valid=false
    elif available<sim.neutral_soldier_cost(0)*3:hint="Not enough soldiers";valid=false
-   map_hint([hint],pos,valid)
+   if n>0:
+    # Nation card: who they are, how strong, and what a click does.
+    var status={"war":"AT WAR","accord":"ALLY"}.get(str(sim.relations[0][n].status),"NEUTRAL")
+    map_hint(["%s · %s" % [sim.factions[n].name,status],"Soldiers %s · Land %.1f%%" % [short_text(sim.total_soldiers(n)),sim.territory_percent(n)],("Click: "+hint) if valid else hint],pos,valid)
+   else:map_hint([hint],pos,valid)
   elif not c.job.is_empty():
    map_hint([sim.BUILDINGS[c.job.kind].name+" · constructing","%d days left" % maxi(0,int(c.job.end)-sim.day)],pos)
   elif n>=0 and sim.factions[n].hq==hovered:

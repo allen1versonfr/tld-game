@@ -52,5 +52,13 @@ func run():
  main.right_scroll.scroll_vertical=320
  await create_timer(0.3).timeout
  await capture("alliances.png")
+ main.right_panel.visible=false
+ main.sim.day=7;main.sim.factions[0].funds=900;main.sim.tick();main.refresh()
+ await create_timer(0.4).timeout
+ await capture("decision.png")
+ main.sim.answer_decision(false);main.refresh()
+ main.open_negotiation(3)
+ await create_timer(0.4).timeout
+ await capture("negotiation.png")
  print("Native graphical check: PASS")
  quit()

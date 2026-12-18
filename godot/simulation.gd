@@ -29,19 +29,21 @@ const BUILDINGS = {
 const PLAYABLE_BUILDINGS=["industry","civic","guard"]
 # Research is now a series of yes/no decisions that pop up during the story.
 # "yes" names the upgrade a Yes buys; "trust" changes trust with every government.
+# Every story decision has a real trade-off: saying YES costs money now and
+# brings a lasting downside, saying NO can hand a rival the advantage instead.
+# They come roughly every 10-14 days so they don't pile up.
 const DECISIONS = [
- {"id":"depots","day":3,"title":"Supply depots","body":"Your quartermasters want supply depots along the border so soldiers can push out faster.","cost":120,"yes":"logistics","yes_text":"Territory spreads 30% faster","no_text":"Keep the money"},
- {"id":"factories","day":6,"title":"Factory district","body":"Investors will build a factory district near your headquarters if your government pays for the roads.","cost":150,"yes":"industry","yes_text":"+$8 every day","no_text":"Keep the money"},
- {"id":"charter","day":9,"title":"The first charter","body":"The emergency regional assembly asks every new government to publish its founding charter. Sending envoys costs money, but your neighbors will trust you more.","cost":60,"yes":"trust","yes_trust":10,"yes_text":"+10 trust with every government","no_text":"Keep your charter private"},
- {"id":"drive","day":12,"title":"Recruitment drive","body":"Your generals want posters, signing bonuses and training camps to bring in more soldiers.","cost":200,"yes":"recruit","yes_text":"+25% soldiers recruited per day","no_text":"Keep the money"},
- {"id":"forts","day":16,"title":"Border fortifications","body":"Engineers can fortify every border crossing, making all of your land harder to take.","cost":220,"yes":"defense","yes_text":"Rivals need more soldiers to take your land","no_text":"Keep the money"},
- {"id":"housing","day":20,"title":"Military housing","body":"Build housing blocks so your nation can support a bigger army.","cost":260,"yes":"barracks","yes_text":"+20% soldier capacity","no_text":"Keep the money"},
- {"id":"archive","day":26,"title":"The disputed archive","body":"A trove of pre-collapse records is for sale. It holds old industrial plans, but the other governments want it shared with everyone.","cost":300,"yes":"industry","yes_trust":-5,"yes_text":"+$8 every day, but −5 trust with everyone","no_trust":5,"no_text":"Let it go: +5 trust with everyone"},
- {"id":"rail","day":34,"title":"Commuter rail","body":"Reopen the old commuter rail lines to rush soldiers to the front.","cost":350,"yes":"logistics","yes_text":"Territory spreads another 30% faster","no_text":"Keep the money"},
- {"id":"academy","day":42,"title":"Officer academy","body":"Trained officers can take enemy ground with fewer losses.","cost":400,"yes":"assault","yes_text":"Attacks cost 20% fewer soldiers","no_text":"Keep the money"},
- {"id":"grid","day":55,"title":"Power grid","body":"Rebuild the regional power grid around your factories.","cost":500,"yes":"industry","yes_text":"+$8 every day","no_text":"Keep the money"},
- {"id":"summit","day":70,"title":"The final accord","body":"The old council left a warning: every government had a chance to avoid collapse. Your advisers propose hosting a regional peace summit.","cost":450,"yes":"trust","yes_trust":15,"yes_text":"+15 trust with every government","no_text":"Keep the money"}
+ {"id":"depots","day":8,"title":"Supply depots","body":"Your quartermasters want supply depots along the border so soldiers can push out faster. Someone has to staff and feed them every day.","cost":120,"yes":{"logistics":1,"upkeep":1},"yes_text":"Territory spreads 30% faster, but −$6 every day","no_text":"Keep the money, spread at normal speed"},
+ {"id":"factories","day":18,"title":"Factory district","body":"Investors will build a factory district near your headquarters, but they want to bulldoze land your neighbors use too.","cost":150,"yes":{"industry":1},"yes_trust":-8,"yes_text":"+$8 every day, but −8 trust with everyone","no_trust":4,"no_text":"Refuse: +4 trust with everyone"},
+ {"id":"drive","day":30,"title":"Recruitment drive","body":"Your generals want signing bonuses and training camps. Bonuses have to be paid every day, forever.","cost":200,"yes":{"recruit":1,"upkeep":1},"yes_text":"+25% soldiers per day, but −$6 every day","no_text":"Keep the money"},
+ {"id":"archive","day":42,"title":"The disputed archive","body":"A trove of old industrial plans is for sale. If you don't buy it, the strongest rival will.","cost":260,"yes":{"industry":1},"yes_trust":-6,"yes_text":"+$8 every day, but −6 trust with everyone","no_trust":6,"no_rival":{"industry":1},"no_text":"Let it go: +6 trust, but your strongest rival gets +$8/day"},
+ {"id":"forts","day":55,"title":"Border fortifications","body":"Engineers can fortify every border crossing. Walls make your land harder to take, but they also slow your own soldiers down.","cost":240,"yes":{"defense":1,"logistics":-1},"yes_text":"Rivals need more soldiers to take your land, but you spread 30% slower","no_text":"Keep the money and your speed"},
+ {"id":"academy","day":68,"title":"Officer academy","body":"Trained officers take ground with fewer losses, but one soldier in ten has to leave the front to train them.","cost":350,"yes":{"assault":1},"yes_soldiers":0.1,"yes_text":"Attacks cost 20% fewer soldiers, but lose 10% of your soldiers now","no_rival":{"assault":1},"no_text":"Refuse: your strongest rival opens the academy instead"},
+ {"id":"summit","day":82,"title":"The final accord","body":"Your advisers propose hosting a regional peace summit. Everyone would trust you more, but your generals would have to stand down.","cost":400,"yes":{"assault":-1},"yes_trust":15,"yes_text":"+15 trust with every government, but attacks cost 20% more soldiers","no_text":"Keep the money and your generals"}
 ]
+const UPKEEP_CASH=6
+# v0.6 had 11 decisions on these days; used to migrate old saves.
+const OLD_DECISION_DAYS=[3,6,9,12,16,20,26,34,42,55,70]
 const INDUSTRY_UPGRADE_CASH=8
 const ALLIANCE_COST=100
 const AID_COST=60
@@ -71,6 +73,9 @@ var decision_defer_until=0
 var alliances:Array=[]
 var next_alliance_id=1
 var peace_offers:Dictionary={}
+# AI demands to the player: nation -> {"kind":"tribute"|"surrender","amount":dollars,"until":day}
+var last_attack_on_player:Dictionary={}
+var demands:Dictionary={}
 var stats = {"claims":0,"builds":0,"research":0,"contests":0,"accords":0,"projects":0}
 var seed_value = 1
 var owned_cache:Array = []
@@ -159,7 +164,7 @@ func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, 
  seed_value = seed_number
  rng.seed = seed_number
  day = 1; tension = 6; difficulty = level; founded = false; sandbox = is_sandbox; ending = ""; pending_story = -1; story_index=0;story_choices.clear()
- pending_decision=-1;decision_defer_until=0;alliances.clear();next_alliance_id=1;peace_offers.clear()
+ pending_decision=-1;decision_defer_until=0;alliances.clear();next_alliance_id=1;peace_offers.clear();demands.clear();last_attack_on_player={}
  stats = {"claims":0,"builds":0,"research":0,"contests":0,"accords":0,"projects":0}
  events.clear(); factions.clear(); cells.clear(); relations.clear()
  reset_caches();expansion_target=-1;expansion_message="";fronts.clear();offers.clear();order_error="";next_front_id=1;commit_percent=35;territory_revision+=1
@@ -308,7 +313,7 @@ func build_cost(n:int,kind:String)->int:
 func income(n:int)->Dictionary:
  var v=factions[n]
  var territory=owned(n)
- var funds=16+hq_level(n)*HQ_CASH+settled_area(n)/DENSITY_SCALE/8.0+building_count(n,"industry")*BUILDINGS.industry.cash+upgrade_level(n,"industry")*INDUSTRY_UPGRADE_CASH
+ var funds=16+hq_level(n)*HQ_CASH+settled_area(n)/DENSITY_SCALE/8.0+building_count(n,"industry")*BUILDINGS.industry.cash+upgrade_level(n,"industry")*INDUSTRY_UPGRADE_CASH-upgrade_level(n,"upkeep")*UPKEEP_CASH
  var research=1+building_count(n,"lab")*BUILDINGS.lab.research+v.tech.science*2
  var influence=1+territory.size()/AREA_UNIT/3+building_count(n,"civic")*BUILDINGS.civic.influence+v.tech.admin
  for r in relations[n]:
@@ -399,6 +404,9 @@ func start_front(n:int,target:int,fraction:int)->bool:
  else:
   fronts.append({"id":next_front_id,"owner":n,"target":target,"enemy":enemy,"troops":troops,"anchor":anchor,"last":anchor,"progress":0})
   next_front_id+=1
+  if enemy==0:
+   last_attack_on_player={"from":n,"troops":troops,"day":day}
+   dispatch("%s is attacking you with %d soldiers!" % [factions[n].name,troops])
  if n==0:
   expansion_message="Committed %d soldiers · %s" % [troops,"territory expansion" if enemy<0 else "border operation"]
   dispatch(expansion_message)
@@ -436,7 +444,7 @@ func capture_front_point(f:Dictionary,id:int)->bool:
  if enemy>=0:
   var defender=available_troops(enemy)
   var land=maxf(1.0,owned(enemy).size()/2.75)
-  cost=clampi(roundi((12+float(defender)/land*0.46+strength(enemy,id)*5)/7.9*(1.0-0.2*upgrade_level(n,"assault"))),2,12)
+  cost=clampi(roundi((12+float(defender)/land*0.46+strength(enemy,id)*5)/7.9*clampf(1.0-0.2*upgrade_level(n,"assault"),0.4,1.6)),2,12)
   if int(f.troops)<cost:return false
   factions[enemy].troops=maxi(0,defender-roundi(cost*0.55))
   cells[id].settle_until=day+4
@@ -457,7 +465,7 @@ func expansion_step(budget:int=3)->int:
   var n=int(f.owner);var enemy=int(f.enemy)
   if owned(n).is_empty() or (enemy>=0 and (owned(enemy).is_empty() or relations[n][enemy].status!="war")):
    recall_front(int(f.id),"Front closed");continue
-  var speed_bonus=1.0+0.3*upgrade_level(n,"logistics")
+  var speed_bonus=maxf(0.4,1.0+0.3*upgrade_level(n,"logistics"))
   var steps=roundi(mini(budget*7,5+int(f.troops)/80)*speed_bonus)
   var candidates=wave_candidates(f,steps)
   if candidates.is_empty():
@@ -673,6 +681,79 @@ func answer_peace(n:int,accept:bool)->bool:
  peace_offers.erase(n)
  if not accept:dispatch("You rejected peace with "+factions[n].name+".");return true
  return ceasefire(n,0)
+# --- Negotiation ------------------------------------------------------------
+const MAX_COUNTER=3000
+const NEGOTIATION_GOALS=["alliance","ceasefire","join_war"]
+func war_terms(decider:int,proposer:int,target:int,payment:int=0)->Dictionary:
+ # Would `decider` declare war on `target` because `proposer` asks?
+ var reasons:Array=[]
+ if target<0 or target>=faction_count() or target==decider or target==proposer or owned(target).is_empty():return {"accept":false,"score":0,"reasons":["Choose a nation to fight."]}
+ if relations[decider][proposer].status=="war":return {"accept":false,"score":0,"reasons":["They are at war with you."]}
+ if relations[decider][target].status=="war":return {"accept":false,"score":0,"reasons":["They are already at war with %s." % factions[target].name]}
+ if relations[decider][target].status=="accord":return {"accept":false,"score":0,"reasons":["%s is their ally." % factions[target].name]}
+ var value=int(relations[decider][proposer].trust)/2;reasons.append("+%d half their trust in you" % value)
+ if relations[decider][proposer].status=="accord":value+=25;reasons.append("+25 you are allies")
+ var grudge=(50-int(relations[decider][target].trust))/2
+ if grudge!=0:value+=grudge;reasons.append("%+d how they feel about %s" % [grudge,factions[target].name])
+ if border(decider,target).is_empty():value-=15;reasons.append("−15 no shared border")
+ if total_soldiers(target)>total_soldiers(decider)*1.3:value-=20;reasons.append("−20 %s is stronger than them" % factions[target].name)
+ if factions[decider].trait in ["Expansionist","Opportunist"]:value+=10;reasons.append("+10 aggressive government")
+ if payment>0:value+=payment/10;reasons.append("+%d your payment of $%d" % [payment/10,payment])
+ if proposer==0 and DIPLOMACY_PENALTY[difficulty]!=0:value-=DIPLOMACY_PENALTY[difficulty];reasons.append("%+d %s difficulty" % [-DIPLOMACY_PENALTY[difficulty],DIFFICULTY_NAMES[difficulty].to_lower()])
+ return {"accept":value>=ACCEPT_SCORE,"score":value,"reasons":reasons}
+func negotiation_terms(goal:String,decider:int,proposer:int,payment:int=0,target:int=-1)->Dictionary:
+ match goal:
+  "alliance":return alliance_terms(decider,proposer,payment)
+  "ceasefire":return peace_terms(decider,proposer,payment)
+  "join_war":return war_terms(decider,proposer,target,payment)
+ return {"accept":false,"score":0,"reasons":["Unknown request."]}
+func counter_offer(goal:String,decider:int,proposer:int,payment:int=0,target:int=-1)->int:
+ # Smallest total payment the decider would take, or -1 if no price works.
+ var terms=negotiation_terms(goal,decider,proposer,payment,target)
+ if terms.accept:return payment
+ if int(terms.score)==0 and terms.reasons.size()==1:return -1  # a hard "no", not a price question
+ var per_point=8 if goal=="ceasefire" else 10
+ var needed=PEACE_SCORE if goal=="ceasefire" else ACCEPT_SCORE
+ var price=payment+(needed-int(terms.score))*per_point
+ price=int(ceil(price/10.0))*10
+ if price>MAX_COUNTER:return -1
+ return price if negotiation_terms(goal,decider,proposer,price,target).accept else -1
+func propose_joint_war(n:int,m:int,target:int,payment:int=0)->bool:
+ if n==0:order_error=""
+ if not can_pay(n,payment):return reject_order(n,"You don't have $%d to offer." % payment)
+ var terms=war_terms(m,n,target,payment)
+ if not terms.accept:return reject_order(n,"%s refused: %s" % [factions[m].name,", ".join(terms.reasons)])
+ pay(n,payment);factions[m].funds+=payment
+ change_trust(n,m,5)
+ conflict(m,target)
+ var edge=border(m,target)
+ if not edge.is_empty():start_front(m,int(edge[rng.randi_range(0,edge.size()-1)]),AI_COMMIT[difficulty])
+ dispatch("%s joined the war against %s at %s's request." % [factions[m].name,factions[target].name,factions[n].name]);return true
+func negotiate(goal:String,n:int,m:int,payment:int=0,target:int=-1)->bool:
+ match goal:
+  "alliance":return propose_alliance(n,m,payment)
+  "ceasefire":return propose_peace(n,m,payment)
+  "join_war":return propose_joint_war(n,m,target,payment)
+ return false
+func make_demand(n:int,kind:String,amount:int)->bool:
+ if demands.has(n) or owned(0).is_empty():return false
+ demands[n]={"kind":kind,"amount":amount,"until":day+5};factions[n].last_demand=day
+ if kind=="tribute":dispatch("%s demands $%d in tribute, or it declares war." % [factions[n].name,amount])
+ else:dispatch("%s offers peace if you pay $%d." % [factions[n].name,amount])
+ return true
+func answer_demand(n:int,accept:bool)->bool:
+ if not demands.has(n):return false
+ var d=demands[n]
+ if accept:
+  if not pay(0,int(d.amount)):return reject_order(0,"You need $%d." % int(d.amount))
+  factions[n].funds+=int(d.amount);demands.erase(n)
+  if d.kind=="surrender":ceasefire(n,0)
+  else:change_trust(0,n,8);dispatch("You paid %s's tribute." % factions[n].name)
+  return true
+ demands.erase(n)
+ if d.kind=="tribute" and relations[n][0].status=="neutral":conflict(n,0)
+ else:dispatch("You refused %s's demand." % factions[n].name)
+ return true
 func strength(n:int,id:int)->int:
  var bonus=cells[id].buildings.count("guard")*BUILDINGS.guard.defense
  for nb in world.sectors[id].neighbors:
@@ -687,10 +768,30 @@ func current_decision()->Dictionary:
 func apply_decision(n:int,index:int,yes:bool):
  var d=DECISIONS[index]
  if yes:
-  if d.yes!="trust":factions[n].tech[d.yes]=upgrade_level(n,d.yes)+1
+  for k in d.yes:factions[n].tech[k]=upgrade_level(n,k)+int(d.yes[k])
   if d.has("yes_trust"):change_trust_all(n,int(d.yes_trust))
- elif d.has("no_trust"):change_trust_all(n,int(d.no_trust))
+  if d.has("yes_soldiers"):factions[n].troops=roundi(int(factions[n].troops)*(1.0-float(d.yes_soldiers)))
+ else:
+  if d.has("no_trust"):change_trust_all(n,int(d.no_trust))
+  if d.has("no_rival") and n==0:
+   var rival=strongest_rival(n)
+   if rival>=0:
+    for k in d.no_rival:factions[rival].tech[k]=upgrade_level(rival,k)+int(d.no_rival[k])
+    if n==0:dispatch("%s takes what you turned down: %s." % [factions[rival].name,d.title])
  factions[n].decision_index=index+1
+func migrated_decision_index(index:int,version:String)->int:
+ if version=="0.6" and index>=OLD_DECISION_DAYS.size():return DECISIONS.size()
+ if version=="0.6" and index>0:
+  # Count how many of the new decisions fall on or before the last old one answered.
+  var old_day=OLD_DECISION_DAYS[mini(index,OLD_DECISION_DAYS.size())-1]
+  index=DECISIONS.filter(func(d):return int(d.day)<=old_day).size()
+ return clampi(index,0,DECISIONS.size())
+func strongest_rival(n:int)->int:
+ var best=-1
+ for k in range(faction_count()):
+  if k==n or owned(k).is_empty():continue
+  if best<0 or total_soldiers(k)>total_soldiers(best):best=k
+ return best
 func answer_decision(yes:bool)->bool:
  if pending_decision<0:return false
  var d=DECISIONS[pending_decision]
@@ -701,7 +802,7 @@ func answer_decision(yes:bool)->bool:
  pending_decision=-1;decision_defer_until=0;check_end();return true
 func defer_decision()->bool:
  if pending_decision<0:return false
- pending_decision=-1;decision_defer_until=day+3;return true
+ pending_decision=-1;decision_defer_until=day+5;return true
 func decide(choice:int):answer_decision(choice==0)
 func queue_decisions():
  var next=int(factions[0].get("decision_index",0))
@@ -712,7 +813,7 @@ func queue_decisions():
   var i=int(factions[n].get("decision_index",0))
   if i<DECISIONS.size() and day>=int(DECISIONS[i].day):
    var cost=int(DECISIONS[i].cost)
-   var yes=int(factions[n].funds)>=roundi(cost*1.3) and rng.randf()<0.65
+   var yes=int(factions[n].funds)>=roundi(cost*1.5) and rng.randf()<0.55
    if yes:pay(n,cost)
    apply_decision(n,i,yes)
 # --- Rival AI --------------------------------------------------------------
@@ -767,6 +868,13 @@ func ai(n:int):
    if available_troops(n)>350 and fronts.filter(func(f):return int(f.owner)==n and int(f.enemy)==m).is_empty():
     var candidates=border(n,m)
     if not candidates.is_empty():choices.append({"w":82,"kind":"contest","id":candidates[rng.randi_range(0,candidates.size()-1)]})
+ # Demands to the player: a price for peace when winning, or tribute on harder levels.
+ # One demand per nation every 20 days at most, so they don't pile up.
+ if not demands.has(n) and not owned(0).is_empty() and day-int(v.get("last_demand",-99))>=20:
+  var r0=relations[n][0]
+  var stronger=total_soldiers(n)>total_soldiers(0)*1.3
+  if r0.status=="war" and stronger and not peace_offers.has(n):choices.append({"w":60,"kind":"demand","id":0,"demand":"surrender"})
+  elif r0.status=="neutral" and stronger and difficulty>=1 and day>OPENING_TRUCE+6 and not border(n,0).is_empty():choices.append({"w":34+difficulty*6,"kind":"demand","id":0,"demand":"tribute"})
  for c in choices:c.w+=rng.randi_range(0,14)
  choices.sort_custom(func(a,b):return a.w>b.w)
  if choices.is_empty():return
@@ -782,6 +890,9 @@ func ai(n:int):
    var candidates=border(n,int(c.id))
    if not candidates.is_empty():start_front(n,int(candidates[rng.randi_range(0,candidates.size()-1)]),45)
   "peace":ceasefire(n,c.id)
+  "demand":
+   var amount=clampi(roundi(int(factions[0].funds)*0.3/10.0)*10,100,1500)
+   make_demand(n,c.demand,amount)
   "peace_player":
    peace_offers[n]=day+6;dispatch(factions[n].name+" asks you for a ceasefire.")
   "contest":
@@ -806,6 +917,11 @@ func check_end():
 func goal_text()->String:
  if sandbox:return "Sandbox: no time limit. Grow as large as you like."
  return "How to win: control half of the map, or lead an alliance of 4+ nations that together holds half the map (from day 35). Otherwise the biggest score on day %d wins." % CAMPAIGN_LIMIT
+func leader()->int:
+ var best=-1
+ for k in range(faction_count()):
+  if best<0 or territory_percent(k)>territory_percent(best):best=k
+ return best
 func alliance_territory_percent(n:int)->float:
  var total=territory_percent(n)
  for k in allies(n):total+=territory_percent(k)
@@ -835,6 +951,10 @@ func tick(recruit_daily:bool=true):
  if recruit_daily:recruit_step(1.0)
  for n in offers.keys():
   if int(offers[n])<=day:offers.erase(n)
+ for n in demands.keys():
+  if int(demands[n].until)<=day:
+   var d=demands[n];demands.erase(n)
+   if d.kind=="tribute" and relations[int(n)][0].status=="neutral":conflict(int(n),0)
  for n in peace_offers.keys():
   if int(peace_offers[n])<=day or relations[0][int(n)].status!="war":peace_offers.erase(n)
  for n in range(faction_count()):
@@ -875,7 +995,7 @@ func tick(recruit_daily:bool=true):
  check_end()
  if ending.is_empty():queue_decisions()
 func snapshot()->Dictionary:
- return {"version":"0.6","grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers,"peace_offers":peace_offers,"alliances":alliances,"next_alliance_id":next_alliance_id,"pending_decision":pending_decision,"decision_defer_until":decision_defer_until,"recruit_credit":recruit_credit,"cash_credit":cash_credit}
+ return {"version":"0.7","grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers,"peace_offers":peace_offers,"demands":demands,"alliances":alliances,"next_alliance_id":next_alliance_id,"pending_decision":pending_decision,"decision_defer_until":decision_defer_until,"recruit_credit":recruit_credit,"cash_credit":cash_credit}
 func same_extent_grid(old_cols:int)->bool:
  return old_cols==world.COLS or SAME_EXTENT_GRIDS.any(func(g):return g.x==old_cols)
 func grid_extent(old_cols:int)->Rect2:
@@ -891,7 +1011,7 @@ func migrate_position(pos:Array,old_cols:int)->Vector2:
  var extent=world.LEGACY_LAND
  return world.geo(extent.position.x+float(pos[0])/1080.0*extent.size.x,extent.end.y-float(pos[1])/(682.0 if old_cols==64 else 670.0)*extent.size.y)
 func restore(data:Dictionary)->bool:
- if data.get("version","") not in ["0.3","0.4","0.6"] or not data.has_all(["day","tension","factions","cells","relations","events","stats","story_index","pending_story","story_choices","rng_state","founded","difficulty","sandbox","ending"]):return false
+ if data.get("version","") not in ["0.3","0.4","0.6","0.7"] or not data.has_all(["day","tension","factions","cells","relations","events","stats","story_index","pending_story","story_choices","rng_state","founded","difficulty","sandbox","ending"]):return false
  var old_cols=int(data.get("grid_cols",64));var old_rows=int(data.get("grid_rows",40))
  if not ((old_cols==64 and old_rows==40) or (old_cols==96 and old_rows==60) or (old_cols==144 and old_rows==90) or SAME_EXTENT_GRIDS.has(Vector2i(old_cols,old_rows)) or (old_cols==world.COLS and old_rows==world.ROWS)):return false
  if not data.factions is Array or data.factions.size() not in [6,FACTIONS.size()] or not data.cells is Array or data.cells.size()!=old_cols*old_rows or not data.relations is Array or data.relations.size()!=data.factions.size():return false
@@ -937,7 +1057,7 @@ func restore(data:Dictionary)->bool:
  for c in cells:
   c.owner=int(c.owner);c.settle_until=int(c.get("settle_until",0))
  for f in factions:
-  f.troops=int(f.get("troops",3200));f.decision_index=clampi(int(f.get("decision_index",0)),0,DECISIONS.size());f.hq_level=clampi(int(f.get("hq_level",1)),1,HQ_MAX_LEVEL);f.hq_upgrade_end=int(f.get("hq_upgrade_end",0))
+  f.troops=int(f.get("troops",3200));f.decision_index=migrated_decision_index(int(f.get("decision_index",0)),str(data.get("version","")));f.hq_level=clampi(int(f.get("hq_level",1)),1,HQ_MAX_LEVEL);f.hq_upgrade_end=int(f.get("hq_upgrade_end",0))
  rng.state=int(data.rng_state)
  rebuild_ownership();recruit_credit=zero_credits();cash_credit=zero_credits()
  for key in ["recruit_credit","cash_credit"]:
@@ -961,7 +1081,14 @@ func restore(data:Dictionary)->bool:
  peace_offers={}
  for k in data.get("peace_offers",{}):
   if int(k) in range(1,faction_count()):peace_offers[int(k)]=int(data.peace_offers[k])
- pending_decision=clampi(int(data.get("pending_decision",-1)),-1,DECISIONS.size()-1)
+ demands={}
+ var saved_demands=data.get("demands",{})
+ if saved_demands is Dictionary:
+  for k in saved_demands:
+   var d=saved_demands[k]
+   if int(k) in range(1,faction_count()) and d is Dictionary and str(d.get("kind","")) in ["tribute","surrender"]:
+    demands[int(k)]={"kind":str(d.kind),"amount":clampi(int(d.get("amount",0)),0,MAX_COUNTER),"until":int(d.get("until",day))}
+ pending_decision=clampi(int(data.get("pending_decision",-1)),-1,DECISIONS.size()-1) if str(data.get("version",""))!="0.6" else -1
  if pending_decision>=0 and pending_decision!=int(factions[0].decision_index):pending_decision=-1
  decision_defer_until=int(data.get("decision_defer_until",0))
  restore_alliances(data.get("alliances",null))

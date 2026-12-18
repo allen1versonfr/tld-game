@@ -1,7 +1,7 @@
 extends Node
 ## Release updater: compressed package, verified binary, explicit install handoff.
 signal changed
-const VERSION="0.6.1"
+const VERSION="0.7.0"
 const REPO="allen1versonfr/tld-game"
 const ASSET="The_Last_Doctrine.exe"
 const PACKAGE="The_Last_Doctrine_Windows.zip"
