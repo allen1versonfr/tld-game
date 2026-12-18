@@ -159,6 +159,19 @@ const TRIBE_SPACING_KM=13.0
 const TRIBE_PREFIX=["Ash","Briar","Cedar","Elder","Fen","Glen","Hollow","Iron","Juniper","Kettle","Laurel","Marsh","North","Oak","Pine","Quarry","Reed","Stone","Thorn","Willow","Amber","Bramble","Copper","Dun","Ember","Flint","Gray","Hazel","Lark","Mill","Otter","Rook","Sable","Tallow","Vale","Wren"]
 const TRIBE_SUFFIX=["ford","wick","mere","field","haven","ridge","brook","gate","holm","stead","moor","dale","crest","bury","well","hurst"]
 const TRIBE_KIND=["Militia","Commune","Cooperative","Township","Assembly","Collective","Watch","League","Free Company","Council"]
+# v0.10: the classic D.C. map. Same functions as world_fiction.gd.
+const KIND = "capital"
+const DISTANCE_SCALE = 1.0
+var land_count:int = COLS*ROWS
+var start_points:Array = []
+var coast_cells:=PackedInt32Array()
+var piece_of:=PackedInt32Array()
+var continents:Array = []
+var seas:Array = []
+func is_water(_id:int)->bool:return false
+func can_dock(id:int)->bool:return near_water(id,2.5)
+func is_coast(id:int)->bool:return can_dock(id)
+func region_name(id:int)->String:return str(sectors[id].region) if id>=0 and id<sectors.size() else ""
 static var shared_geometry:Dictionary={}
 var tribe_of:=PackedInt32Array()
 var tribes:Array=[]

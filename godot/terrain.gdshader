@@ -12,6 +12,38 @@ uniform int town_count = 0;
 uniform vec4 parks[32];
 uniform int park_count = 0;
 uniform float tint = 0.7;
+// v0.10 made-up world: 0 = classic D.C. map, 1 = world drawn from a height map.
+uniform int map_mode = 0;
+uniform sampler2D height_map : filter_linear_mipmap, repeat_disable;
+uniform vec2 height_size = vec2(2496.0,1560.0);
+uniform float sea_level = 0.5;
+uniform float mountain_level = 0.8;
+float falloff(vec2 uv){
+ // Same formula as world_fiction.gd: the map edges sink into the sea.
+ return 0.5*max(smoothstep(0.36,0.5,abs(uv.x-0.5)),smoothstep(0.32,0.5,abs(uv.y-0.5)));
+}
+float world_height(vec2 uv){return texture(height_map,uv).r-falloff(uv);}
+vec3 world_ground(vec2 uv, float h){
+ // Clean, flat political-map look: pale lowlands, warmer hills, gray mountains.
+ vec2 e=1.0/height_size;
+ float dx=world_height(uv+vec2(e.x,0.0))-world_height(uv-vec2(e.x,0.0));
+ float dy=world_height(uv+vec2(0.0,e.y))-world_height(uv-vec2(0.0,e.y));
+ float shade=clamp(0.5+(-dx*0.7-dy*0.7)*9.0,0.0,1.0);
+ float up=smoothstep(sea_level,mountain_level+0.05,h);
+ vec3 low=vec3(0.80,0.83,0.67);
+ vec3 hill=vec3(0.74,0.72,0.58);
+ vec3 rock=vec3(0.62,0.59,0.54);
+ vec3 c=mix(low,hill,smoothstep(0.1,0.7,up));
+ c=mix(c,rock,smoothstep(mountain_level-0.02,mountain_level+0.06,h));
+ float relief=smoothstep(0.55,0.75,h);
+ return c*(1.0+(shade-0.5)*(0.18+0.5*relief));
+}
+vec3 world_water(float h){
+ vec3 deep=vec3(0.31,0.50,0.67);
+ vec3 shallow=vec3(0.47,0.67,0.81);
+ // A narrow band of lighter shallows along the coast; the open sea stays flat.
+ return mix(deep,shallow,smoothstep(sea_level-0.06,sea_level,h)*0.85);
+}
 
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vnoise(vec2 p){
@@ -61,41 +93,50 @@ vec3 land_cover(vec2 uv){
 // Pick the ownership label with the largest smoothed weight among the 3x3
 // nearest grid points (quadratic B-spline weights). This turns the coarse
 // ownership grid into smooth, rounded, resolution-independent contours.
+bool is_water_code(vec4 c){return c.a<0.5 && c.r>0.99 && c.g>0.99 && c.b>0.99;}
 void classify(vec4 col[9], float w[9], out vec4 top, out vec4 sec, out float margin){
  float best=-1.0; int bi=0;
+ float lw[9];
+ for(int i=0;i<9;i++){ lw[i] = is_water_code(col[i]) ? 0.0 : w[i]; }
  for(int i=0;i<9;i++){
-  if(w[i]<=0.0) continue;
+  if(lw[i]<=0.0) continue;
   float sum=0.0;
-  for(int j=0;j<9;j++){ if(distance(col[i],col[j])<0.004) sum+=w[j]; }
+  for(int j=0;j<9;j++){ if(distance(col[i],col[j])<0.004) sum+=lw[j]; }
   if(sum>best){best=sum;bi=i;}
  }
  top=col[bi];sec=top;
  float second=0.0;
  for(int i=0;i<9;i++){
-  if(w[i]<=0.0 || distance(col[i],top)<0.004) continue;
+  if(lw[i]<=0.0 || distance(col[i],top)<0.004) continue;
   float sum=0.0;
-  for(int j=0;j<9;j++){ if(distance(col[i],col[j])<0.004) sum+=w[j]; }
+  for(int j=0;j<9;j++){ if(distance(col[i],col[j])<0.004) sum+=lw[j]; }
   if(sum>second){second=sum;sec=col[i];}
  }
  margin=best-second;
 }
 vec3 paint(vec4 top, vec4 sec, float px, vec3 ground){
  // Owned land gets the faction color over the terrain; neutral land is slightly muted.
- vec3 land = top.a>0.5 ? mix(ground, top.rgb, tint) : mix(ground, vec3(0.60,0.60,0.55), 0.16);
+ vec3 land = top.a>0.5 ? mix(ground, top.rgb, tint) : (map_mode==1 ? ground : mix(ground, vec3(0.60,0.60,0.55), 0.16));
+ if (is_water_code(top)) return ground;
  if (top.a<0.5 && sec.a<0.5){
+  if (map_mode==1){
+   float soft = 1.0-smoothstep(0.6,1.4,px);
+   return mix(land, ground*0.82, soft*(is_water_code(sec)?0.0:0.55));
+  }
   // Border between two neutral local groups: thin, soft gray.
   float edge = 1.0-smoothstep(0.8,1.8,px);
   return mix(land, vec3(0.84,0.82,0.74), edge*0.7);
  }
  vec4 side = top.a>0.5 ? top : sec;
  // Bold outline a little brighter than the fill, like a clean political map.
- vec3 ink = clamp(side.rgb*1.15+vec3(0.08),0.0,1.0);
+ vec3 ink = map_mode==1 ? side.rgb*0.55 : clamp(side.rgb*1.15+vec3(0.08),0.0,1.0);
  float edge = 1.0-smoothstep(1.3,2.5,px);
  return mix(land, ink, edge);
 }
 void fragment() {
  float t = smoothstep(0.0,1.0,transition);
- vec3 ground = land_cover(UV);
+ float h = map_mode==1 ? world_height(UV) : 1.0;
+ vec3 ground = map_mode==1 ? world_ground(UV,h) : land_cover(UV);
  vec2 cell = UV*grid_size-vec2(0.5);
  vec2 c0 = floor(cell+vec2(0.5));
  vec2 d = cell-c0;
@@ -121,5 +162,13 @@ void fragment() {
  float ppx = pmargin/max(fwidth(pmargin),1e-4);
  vec3 now = paint(top,sec,px,ground);
  vec3 before = paint(ptop,psec,ppx,ground);
- COLOR = vec4(mix(before,now,t),1.0);
+ vec3 col = mix(before,now,t);
+ if (map_mode==1){
+  // Crisp coastline straight from the height map, sharp at any zoom.
+  float coast = (h-sea_level)/max(fwidth(h),1e-5);
+  vec3 sea = world_water(h);
+  col = mix(sea, col, smoothstep(-0.6,0.6,coast));
+  col = mix(col, vec3(0.16,0.26,0.32), (1.0-smoothstep(0.5,1.5,abs(coast)))*0.85);
+ }
+ COLOR = vec4(col,1.0);
 }

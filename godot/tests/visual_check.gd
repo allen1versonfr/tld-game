@@ -20,11 +20,18 @@ func run():
  await frames(10)
  main.close_overlay()
  var world=main.sim.world
- var hq=world.hit(world.geo(-77.185,38.89))
+ # New world: found the nation on open land on the biggest continent, near its coast.
+ var hq=-1
+ var aim:Vector2=world.continents[0].label
+ for r in range(0,400,5):
+  for a in range(0,360,20):
+   var id=world.hit(aim+Vector2(r*5,0).rotated(deg_to_rad(a)))
+   if id>=0 and not world.is_water(id) and int(main.sim.cells[id].owner)==-1 and world.coast_dist[id]>=6 and world.coast_dist[id]<=12:hq=id;break
+  if hq>=0:break
  main.on_sector(hq)
  main.set_speed(0)
  main.sim.factions[0].funds=1000
- var target=world.hit(world.geo(-77.13,38.90))
+ var target=world.hit(world.sectors[hq].center+Vector2(260,40))
  main.sim.start_front(0,target,75)
  for i in range(20):main.sim.expansion_step(3)
  for kind in ["civic","industry","guard"]:
@@ -53,9 +60,21 @@ func run():
  await create_timer(0.4).timeout
  await capture("shop.png")
  main.toggle_shop()
+ main.show_hq_prompt()
+ await create_timer(0.3).timeout
+ await capture("hq.png")
+ main.hq_panel.visible=false
  main.map_view.zoom_by(2.8,main.map_view.to_screen(world.sectors[hq].center))
  await create_timer(0.8).timeout
  await capture("zoom.png")
+ # Close-up of a coastline: it must stay sharp (HD) when zoomed in.
+ var shore=-1
+ for id in world.coast_cells:
+  if world.sectors[id].center.distance_to(world.sectors[hq].center)<900:shore=id;break
+ if shore>=0:
+  main.map_view.focus_on(world.sectors[shore].center);main.map_view.zoom_by(2.5,main.map_view.size/2)
+  await create_timer(0.9).timeout
+  await capture("coast.png")
  main.rival=2;main.right_panel.visible=true;main.set_tab("diplomacy")
  await create_timer(0.3).timeout
  main.right_scroll.scroll_vertical=320

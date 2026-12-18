@@ -31,13 +31,16 @@ var drawn_label_rects:Array[Rect2]=[]
 var drop_position=Vector2.INF
 var drop_type=""
 var drop_valid=false
+var height_texture:ImageTexture
+var height_world=null
+var backdrop:ColorRect
 var day_fraction=0.0
 var building_drag_active=false
 func _ready():
  mouse_filter=Control.MOUSE_FILTER_STOP
  mouse_exited.connect(func():hovered=-1;queue_redraw())
  clip_contents=true
- var backdrop=ColorRect.new();backdrop.color=Color("0c202b");backdrop.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ backdrop=ColorRect.new();backdrop.color=Color("0c202b");backdrop.mouse_filter=Control.MOUSE_FILTER_IGNORE
  backdrop.show_behind_parent=true;add_child(backdrop);backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  terrain=TextureRect.new();terrain.mouse_filter=Control.MOUSE_FILTER_IGNORE
  terrain.show_behind_parent=true;terrain.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
@@ -172,12 +175,31 @@ func tribe_tone(t:int)->Color:
  return Color(float((t*37+11)%251)/255.0,float((t*91+29)%241)/255.0,float((t*53+7)%239)/255.0,0.0)
 func cell_tone(id:int)->Color:
  var cell=sim.cells[id];var n=int(cell.owner)
+ if sim.world.is_water(id):return Color(1,1,1,0) # The shader draws the sea itself.
  if n<0:return tribe_tone(sim.world.tribe_of[id])
  var tone:Color=palette[n+1]
  if n>=0 and int(cell.settle_until)>sim.day:tone=tone.lerp(Color("d3b77d"),0.24)
  return tone
 func set_backdrop_detail():
  var w=sim.world
+ if w.KIND=="world":
+  # Sharp world map: coasts, hills and sea are drawn from the height map by the GPU.
+  if height_world!=w.height_image:
+   # Half-float keeps the smooth heights and can be filtered on every graphics card.
+   var img:Image=w.height_image.duplicate();img.convert(Image.FORMAT_RH);img.generate_mipmaps()
+   height_texture=ImageTexture.create_from_image(img);height_world=w.height_image
+  terrain_material.set_shader_parameter("map_mode",1)
+  terrain_material.set_shader_parameter("height_map",height_texture)
+  terrain_material.set_shader_parameter("height_size",Vector2(w.HEIGHT_W,w.HEIGHT_H))
+  terrain_material.set_shader_parameter("sea_level",w.SEA_LEVEL)
+  terrain_material.set_shader_parameter("mountain_level",w.MOUNTAIN_LEVEL)
+  terrain_material.set_shader_parameter("tint",0.66)
+  terrain_material.set_shader_parameter("town_count",0);terrain_material.set_shader_parameter("park_count",0)
+  terrain_material.set_shader_parameter("map_km",Vector2(w.MAP_WIDTH_KM,w.MAP_HEIGHT_KM))
+  backdrop.color=Color(0.30,0.49,0.66)
+  return
+ terrain_material.set_shader_parameter("map_mode",0);terrain_material.set_shader_parameter("tint",0.7)
+ backdrop.color=Color("0c202b")
  var towns=PackedVector4Array();var parks=PackedVector4Array()
  for t in w.URBAN:
   var p=w.geo(float(t[0]),float(t[1]))
@@ -249,6 +271,17 @@ func ellipse_points(center:Vector2,rx:float,ry:float,degrees:float)->PackedVecto
   var a=TAU*i/28.0
   out.append(to_screen(center+Vector2(cos(a)*rx,sin(a)*ry).rotated(deg_to_rad(-degrees))))
  return out
+func draw_world_labels(_sc:float):
+ # Continent and sea names, like a classic atlas. They fade out as you zoom in.
+ var w=sim.world
+ if zoom<3.2:
+  for c in w.continents:
+   var big=not bool(c.island)
+   if not big and zoom<1.4:continue
+   var col=Color(0.98,0.96,0.88,0.82 if zoom<2.2 else 0.55)
+   label_at(str(c.name).to_upper() if big else str(c.name),c.label,col,(22 if zoom<1.6 else 18) if big else 13,true)
+ for sea in w.seas:
+  label_at(str(sea.name),sea.pos,Color(0.86,0.94,1.0,0.85),16 if zoom<2 else 14,true)
 func draw_water_and_roads(sc:float):
  var w=sim.world
  var water=Color("3f7385");var bank=Color("17323d")
@@ -298,9 +331,12 @@ func _draw():
  # Geographic outlines remain readable atop the continuous faction colors.
  if w.boundary.size()>2:
   var border=polygon(w.boundary);draw_polyline(border,Color("23393e"),3,true);draw_polyline(border,Color(0.86,0.9,0.84,0.65),1.4,true)
- draw_water_and_roads(sc)
- # Scale bar represents the width of the generalized geographic extent.
- var km=10.0 if zoom<2 else 5.0 if zoom<4 else 2.0 if zoom<8 else 1.0
+ if w.KIND=="capital":draw_water_and_roads(sc)
+ # Scale bar: a round distance about one eighth of the visible width.
+ var visible_km=size.x/sc/w.WIDTH*w.MAP_WIDTH_KM
+ var km=1.0
+ for step in [1.0,2.0,5.0,10.0,20.0,50.0,100.0,200.0,500.0]:
+  if step<=visible_km/7.0:km=step
  var width_km=w.WIDTH/w.MAP_WIDTH_KM*km*sc
  var scale_origin=Vector2(maxf(12,size.x-width_km-18),size.y-150)
  draw_rect(Rect2(scale_origin-Vector2(8,17),Vector2(width_km+16,25)),Color("14252c"))
@@ -353,15 +389,16 @@ func _draw():
    draw_rect(area,Color("13272dcc"));drawn_label_rects.append(area)
    label_at(title,to_world(screen),Color(sim.factions[n].color).lightened(0.37),big)
    label_at(total,to_world(screen+Vector2(0,big*1.3)),Color("e0f6ed"),small)
- if zoom<2.5:
+ if w.KIND=="world":draw_world_labels(sc)
+ if w.KIND=="capital" and zoom<2.5:
   label_at("MARYLAND",w.geo(-76.84,39.019),Color("e5efe5"),17,true)
   label_at("NORTHERN VIRGINIA",w.geo(-77.225,38.797),Color("e5efe5"),17,true)
   label_at("WASHINGTON, D.C.",w.geo(-77.017,38.961),Color("fff1db"),16,true)
- if zoom>1.05:
+ if w.KIND=="capital" and zoom>1.05:
   label_at("Potomac River",w.geo(-77.15,38.905),Color("c5f1fa"),14,true)
   label_at("Anacostia River",w.geo(-76.91,38.855),Color("c5f1fa"),14,true)
  # Neutral local groups: name and defenders, where there is room.
- if zoom>1.6:
+ if zoom>(1.15 if w.KIND=="world" else 1.6):
   for t in range(sim.tribes.size()):
    if int(sim.tribes[t].cells)<=0:continue
    var center:Vector2=w.tribes[t].center
@@ -373,13 +410,13 @@ func _draw():
    label_at(sim.tribe_name(t),center,Color("ece6d3"),tsize)
    label_at(short_text(int(sim.tribes[t].troops)),center+Vector2(0,(tsize+4)/sc),Color("c9c2ad"),tsize-2)
    drawn_label_rects.append(name_rect)
- if zoom>1.35:
+ if w.KIND=="capital" and zoom>1.35:
   for town in w.PLACE_LABELS+(w.MORE_LABELS if zoom>2.2 else []):
    var point=w.geo(float(town[1]),float(town[2]))
    if not Rect2(Vector2.ZERO,size).grow(20).has_point(to_screen(point)):continue
    dot(point,2.2,Color("e2e1d0"))
    label_at(town[0],point+Vector2(0,12/sc),Color("ebede0"),13,true)
- if zoom>4.5:
+ if w.KIND=="capital" and zoom>4.5:
   for place in w.NEIGHBORHOODS:
    label_at(place[0],w.geo(float(place[1]),float(place[2])),Color("f3e4c4"),13,true)
  for f in sim.fronts:
@@ -408,7 +445,7 @@ func draw_strikes():
   if int(f.at)<0 or int(f.at)>=sim.world.sectors.size():continue
   var age=(now-int(f.t))/2200.0
   var pos=to_screen(sim.world.sectors[int(f.at)].center)
-  var rad=float(sim.WEAPONS.get(f.kind,{}).get("radius",3.0))/sim.world.MAP_WIDTH_KM*sim.world.WIDTH*view_scale()
+  var rad=sim.km(float(sim.WEAPONS.get(f.kind,{}).get("radius",3.0)))/sim.world.MAP_WIDTH_KM*sim.world.WIDTH*view_scale()
   var col=Color("ffb46a") if f.hit else Color("9fd8ff")
   draw_circle(pos,rad*(0.4+age*0.6),Color(col,0.25*(1.0-age)))
   draw_arc(pos,rad*(0.3+age*0.9),0,TAU,48,Color(col,1.0-age),3,true)
@@ -423,7 +460,7 @@ func prepare_hint():
   var issue=sim.weapon_issue(0,kind,hovered);var valid=issue.is_empty()
   var pos=to_screen(w.sectors[hovered].center)
   var col=Color("ffb070") if valid else Color("f08383")
-  var rad=maxf(10.0,float(wpn.get("radius",1.0))/w.MAP_WIDTH_KM*w.WIDTH*view_scale())
+  var rad=maxf(10.0,sim.km(float(wpn.get("radius",1.0)))/w.MAP_WIDTH_KM*w.WIDTH*view_scale())
   draw_circle(pos,rad,Color(col,0.12));draw_arc(pos,rad,0,TAU,48,col,2,true)
   draw_line(pos-Vector2(9,0),pos+Vector2(9,0),col,1.5,true);draw_line(pos-Vector2(0,9),pos+Vector2(0,9),col,1.5,true)
   var odds=""
@@ -439,6 +476,8 @@ func prepare_hint():
   var col=Color("77e6b8") if valid else Color("f08383")
   draw_circle(pos,18,Color(col,0.15));draw_arc(pos,18,0,TAU,32,col,2,true)
   map_hint(["%s · $%d · %dd" % [sim.BUILDINGS[preview_kind].name,sim.build_cost(0,preview_kind),int(sim.BUILDINGS[preview_kind].days)],"Release to build" if building_drag_active and valid else "Click to build" if valid else issue],pos,valid)
+ elif sim.founded and hovered>=0 and hovered<w.sectors.size() and not building_drag_active and w.is_water(hovered):
+  map_hint(["Open water","Land can't spread across it.","Build a Port on your coast to cross by boat."],to_screen(w.sectors[hovered].center),false)
  elif sim.founded and hovered>=0 and hovered<w.sectors.size() and not building_drag_active:
   var c=sim.cells[hovered];var n=int(c.owner);var pos=to_screen(w.sectors[hovered].center)
   if tool=="expand" and n!=0:
@@ -448,6 +487,10 @@ func prepare_hint():
    if n>=0 and sim.day<=sim.OPENING_TRUCE:hint="Opening truce";valid=false
    elif n>=0 and sim.relations[0][n].status=="accord":hint="Your ally";valid=false
    elif available<sim.neutral_soldier_cost(0)*3:hint="Not enough soldiers";valid=false
+   elif w.KIND=="world" and not sim.on_my_landmass(0,hovered):
+    var boat=sim.landing_issue(0,hovered)
+    if boat.is_empty():hint="Land by boat with %s" % short_text(available)
+    else:hint=boat;valid=false
    if n>0:
     # Nation card: who they are, how strong, and what a click does.
     var status={"war":"AT WAR","accord":"ALLY"}.get(str(sim.relations[0][n].status),"NEUTRAL")

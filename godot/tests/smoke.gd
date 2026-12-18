@@ -386,13 +386,59 @@ func run():
  var v05_new_hq=int(v05m.factions[0].hq)
  check(v05m.cells[v05_new_hq].owner==0 and v05m.building_count(0,"industry")==1 and v05m.world.sectors[v05_new_hq].center.distance_to(v05_expect)<7.0,"v0.5 HQ and building stay in place")
  check(v05m.owned(0).size()>=3,"v0.5 territory carries over to the wider map")
+ # --- Made-up world: water is a real barrier, Ports carry soldiers by boat ---
+ var ws2=Sim.new()
+ ws2.reset("Isle Test","#3a7bd5",1,false,4242,"world")
+ check(ws2.map_kind=="world" and ws2.world.land_count>100000 and ws2.world.land_count<ws2.cells.size(),"world map has land and sea")
+ check(ws2.world.continents.filter(func(c):return not c.island).size()>=4,"world has several continents")
+ var sea_cell=-1
+ for c in range(ws2.cells.size()):
+  if ws2.world.is_water(c):sea_cell=c;break
+ check(sea_cell>=0 and not ws2.establish(0,sea_cell),"cannot found a nation on water")
+ var water_link=false
+ for sec in ws2.world.sectors:
+  if ws2.world.is_water(sec.id):continue
+  for nb in sec.neighbors:
+   if ws2.world.is_water(nb):water_link=true
+ check(not water_link,"land never spreads straight into water")
+ var home=-1
+ for c in range(ws2.cells.size()):
+  if not ws2.world.is_water(c) and ws2.world.coast_dist[c]==4 and ws2.cells[c].owner==-1:home=c;break
+ check(home>=0 and ws2.establish(0,home),"found next to the coast")
+ var dock=-1
+ for c in ws2.owned(0):
+  if c!=home and ws2.world.can_dock(c):dock=c;break
+ check(dock>=0,"own a coastal spot for a Port")
+ var shore=-1;var shore_d=INF
+ for c in ws2.world.coast_cells:
+  if ws2.world.piece_of[c]!=ws2.world.piece_of[home] and ws2.cells[c].owner==-1 and ws2.world.is_coast(c):
+   var d=ws2.world.sectors[c].center.distance_to(ws2.world.sectors[dock].center)
+   if d<shore_d:shore_d=d;shore=c
+ check(shore>=0 and not ws2.on_my_landmass(0,shore) and ws2.on_my_landmass(0,home),"other landmass detected")
+ ws2.factions[0].troops=5000
+ check(not ws2.start_front(0,shore,50) and ws2.landing_issue(0,shore).contains("Port"),"landing without a Port is refused with a reason")
+ ws2.cells[dock].buildings=["port"];ws2.facility_points[dock]=true
+ check(ws2.landing_issue(0,shore)=="" and ws2.start_front(0,shore,50),"a Port lets soldiers land by boat")
+ check(ws2.cells[shore].owner==0,"the boat takes the beach")
+ var wsave=ws2.snapshot()
+ check(str(wsave.version)=="0.10" and wsave.map=="world","world save records the map")
+ var wload=Sim.new()
+ check(wload.restore(JSON.parse_string(JSON.stringify(wsave))) and wload.map_kind=="world" and wload.cells[shore].owner==0 and wload.building_count(0,"port")==1,"world save loads back")
+ var cload=Sim.new();cload.reset("Classic","#3a7bd5",1,false,4242,"world")
+ check(cload.restore(JSON.parse_string(JSON.stringify(ftest.snapshot()))) and cload.map_kind=="capital","classic saves load on the classic map")
  # Instantiate the real scene and exercise UI path, all tabs and drawing.
  var main=load("res://main.tscn").instantiate()
  root.add_child(main)
  await process_frame
+ check(main.sim.map_kind=="world","new games start on the made-up world")
  main.close_overlay()
+ # The rest of this screen test uses the classic map, where cell 0 is land.
+ main.sim.reset("Capital Republic",main.colors[0],1,false,4242,"capital")
  main.on_sector(0)
  check(main.sim.founded,"UI founding action")
+ main.on_sector(int(main.sim.factions[0].hq))
+ check(main.hq_panel.visible,"clicking your HQ opens the upgrade Yes/No box")
+ main.hq_panel.visible=false
  check(main.sound.streams.size()==9 and main.sound.streams["found"].data.size()>0,"original sound cue generation")
  main.set_speed(0) # Stabilize control assertions while testing the live HUD.
  main.set_tool("expand");main.on_sector(3*main.sim.world.COLS+10)
@@ -456,10 +502,10 @@ func run():
  main.toggle_sidebar();check(main.right_panel.visible,"restore sidebar")
  var u=Updater.new()
  root.add_child(u)
- check(u.newer("v0.9.1"),"version check accepts newer")
- check(not u.newer("v0.2.9") and not u.newer("v0.9.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
+ check(u.newer("v0.10.1"),"version check accepts newer")
+ check(not u.newer("v0.2.9") and not u.newer("v0.9.9") and not u.newer("v0.10.0") and not u.newer("v0.4.0-beta"),"reject old/equal/prerelease")
  var digest="sha256:"+"f".repeat(64)
- var tag="v0.9.1"
+ var tag="v0.10.1"
  var info={"tag_name":tag,"assets":[{"name":u.ASSET,"digest":digest,"size":123456,"browser_download_url":"https://github.com/"+u.REPO+"/releases/download/"+tag+"/"+u.ASSET}]}
  check(u.parse_release(info),"valid update metadata")
  info.assets[0].browser_download_url="https://example.com/evil.exe"
@@ -477,17 +523,17 @@ func run():
  archived.start_file(u.ASSET);archived.write_file(buf);archived.close_file();archived.close()
  var zip_file=FileAccess.open(zip_path,FileAccess.READ);var zip_size=zip_file.get_length();zip_file.close()
  var sha=FileAccess.get_sha256(fixture)
- var manifest={"schema":1,"tag":"v0.9.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
+ var manifest={"schema":1,"tag":"v0.10.1","package":{"name":u.PACKAGE,"sha256":FileAccess.get_sha256(zip_path),"size":zip_size},"executable":{"name":u.ASSET,"sha256":sha,"size":buf.size()}}
  check(u.parse_manifest(manifest),"valid compressed manifest")
  check(u.compressed and u.remote_size==zip_size and u.binary_digest==sha,"package metadata retained")
- check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.9.1/"+u.PACKAGE,"package uses fixed trusted URL")
+ check(u.remote_url=="https://github.com/"+u.REPO+"/releases/download/v0.10.1/"+u.PACKAGE,"package uses fixed trusted URL")
  check(u.valid_file(zip_path,zip_size,manifest.package.sha256),"package digest and size")
  check(u.extract_package(zip_path,extract_path,buf.size(),sha),"extract and verify executable")
  check(u.valid_binary(extract_path,buf.size(),sha),"verified extracted binary")
  check(not u.extract_package(zip_path,extract_path,buf.size(),"f".repeat(64)),"reject incorrect executable digest")
  manifest.package.name="../evil.zip"
  check(not u.parse_manifest(manifest),"reject unexpected package path")
- manifest.package.name=u.PACKAGE;manifest.tag="v0.9.0"
+ manifest.package.name=u.PACKAGE;manifest.tag="v0.10.0"
  check(not u.parse_manifest(manifest),"reject current version manifest")
  var command=u.installer_command("C:/Ali's Game/Game.exe","C:/updates/fixture.exe",sha,123,"C:/log","C:/status")
  check(command.contains("Ali''s Game") and command.contains("IO.File]::Replace") and command.contains("Write-State 'ready'"),"installer loaded with safe literal quoting and handshake")

@@ -10,7 +10,8 @@
 
 - `godot/main.gd`: native scene UI, commands, construction, campaign panels, save/load.
 - `godot/simulation.gd`: authoritative deterministic game state; fictional factions, soldier pool and fronts, dollars, facilities, story decisions (replace research), alliances and negotiation terms, AI, save schema/migrations.
-- `godot/world.gd`: 432×450 invisible ownership points over Frederick–Fredericksburg–Baltimore–Annapolis; 100 generated neutral local groups (tribes); hand-placed generalized backdrop data (urban areas, parks, lakes, streams, roads, labels), widened D.C. metro geographic extent and generalized labels/river data.
+- `godot/world_fiction.gd` (default map since v0.10.0): an original procedurally generated world (FastNoiseLite seed 19, 832×520 points, 5 continents, islands, named seas). Water cells have no land neighbors, so borders never cross sea; `piece_of` names each landmass, `coast_cells`/`can_dock` drive Ports and boat landings (`Sim.landing_issue`, `boat_target`). The height map is kept as floats (RF/RH) so the shader coastline stays smooth when zoomed. Keep names and shapes fictional. Changing the seed or size changes every world save: bump the save version and migrate.
+- `godot/world.gd` (the "Classic" map): 432×450 invisible ownership points over Frederick–Fredericksburg–Baltimore–Annapolis; 100 generated neutral local groups (tribes); hand-placed generalized backdrop data (urban areas, parks, lakes, streams, roads, labels), widened D.C. metro geographic extent and generalized labels/river data.
 - `godot/strategy_map.gd`: map camera, incremental ownership texture updates, pointer and drag/drop, progress markers. `godot/terrain.gdshader` draws procedural land cover/towns/parks, tints owned land, interpolates ownership changes and draws borders on the GPU.
 - `godot/sound.gd`: procedural original sound cues and persistent effects toggle.
 - `godot/building_card.gd`: draggable facility control.

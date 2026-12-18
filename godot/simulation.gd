@@ -1,5 +1,6 @@
 extends RefCounted
 const WORLD = preload("res://world.gd")
+const WORLD_FICTION = preload("res://world_fiction.gd")
 const FACTIONS = [
  {"name":"Capital Republic","trait":"Player"},
  {"name":"Potomac Commonwealth","trait":"Expansionist"},
@@ -10,6 +11,8 @@ const FACTIONS = [
  {"name":"Loudoun Assembly","trait":"Industrialist"},
  {"name":"Free Maryland Alliance","trait":"Diplomat"}
 ]
+# Rival names on the made-up world (v0.10); the classic map keeps the names above.
+const WORLD_RIVAL_NAMES=["Veyl Dominion","Sunward Compact","Iron Tide Union","Halcyon Republic","Ashen Crown","Morrow League","Free Isles Accord"]
 const FACTION_COLORS=["21d4b4","e44350","386df9","edcc32","a44de3","77d62d","f17e2b","efe5e8"]
 const HQ_CASH=12
 const HQ_CAPACITY=1000
@@ -22,12 +25,12 @@ const BUILDINGS = {
  "civic":{"name":"Barracks","icon":"B","cost":55,"days":2,"influence":2,"capacity":1800,"recruit":260,"short":"+1,800 soldier cap","detail":"Raises your soldier capacity by 1,800 and recruits 260 extra soldiers per day."},
  "guard":{"name":"Fort","icon":"F","cost":60,"days":2,"capacity":400,"defense":2,"adjacent_defense":1,"short":"Harder to attack","detail":"Makes its own ground and the land around it cost attackers more soldiers. Also adds 400 soldier capacity."},
  # v0.9 military buildings. Several unlock shop weapons.
- "port":{"name":"River Port","icon":"P","cost":120,"days":3,"cash":12,"water":true,"short":"+$12/day · on water","detail":"Earns $12 every day. Must be built within 2.5 km of a big river or the bay."},
+ "port":{"name":"Port","icon":"P","cost":120,"days":3,"cash":12,"water":true,"short":"+$12/day · boats","detail":"Earns $12 every day and lets your soldiers cross the sea by boat: click a coast across the water to land there. Must be built on the coast."},
  "bunker":{"name":"Bunker","icon":"K","cost":110,"days":3,"capacity":300,"armor":0.15,"short":"−15% strike losses","detail":"Each bunker cuts the soldiers you lose to enemy strikes by 15% (up to 60%) and adds 300 soldier capacity."},
  "battery":{"name":"Rocket Battery","icon":"R","cost":150,"days":3,"short":"Unlocks Artillery, Rocket Salvo","detail":"Needed to fire Artillery and Rocket Salvos from the shop."},
- "airdefense":{"name":"Air Defense","icon":"A","cost":180,"days":3,"intercept":0.4,"reach_km":9.0,"short":"Shoots down strikes","detail":"Each site has a 40% chance to shoot down an enemy air, naval or satellite strike aimed within 9 km (several sites stack, up to 85%)."},
- "airfield":{"name":"Airfield","icon":"J","cost":220,"days":4,"short":"Unlocks Air Strike","detail":"Needed for Air Strikes. Air Strikes reach up to 45 km from your airfields."},
- "shipyard":{"name":"Naval Yard","icon":"N","cost":260,"days":4,"water":true,"short":"Unlocks Naval Group","detail":"Needed for Naval Group strikes. Must be built on water. Naval Groups hit land near rivers and the bay."},
+ "airdefense":{"name":"Air Defense","icon":"A","cost":180,"days":3,"intercept":0.4,"reach_km":9.0,"short":"Shoots down strikes","detail":"Each site has a 40% chance to shoot down an enemy air, naval or satellite strike aimed near it (several sites stack, up to 85%)."},
+ "airfield":{"name":"Airfield","icon":"J","cost":220,"days":4,"short":"Unlocks Air Strike","detail":"Needed for Air Strikes, which only reach targets fairly close to one of your airfields."},
+ "shipyard":{"name":"Naval Yard","icon":"N","cost":260,"days":4,"water":true,"short":"Unlocks Naval Group","detail":"Needed for Naval Group strikes. Must be built on the coast. Naval Groups hit land near the coast."},
  # Retired in v0.6 to keep the game simple. Kept so older saves still load.
  "lab":{"name":"Laboratory","icon":"R","cost":75,"days":3,"research":3,"legacy":true,"short":"Retired","detail":"Retired facility from older versions."},
  "shield":{"name":"Shield network","icon":"S","cost":95,"days":3,"mitigation":18,"legacy":true,"short":"Retired","detail":"Retired facility from older versions."},
@@ -43,8 +46,8 @@ const WEAPONS={
  "salvo":{"name":"Rocket Salvo","icon":"S","cost":600,"radius":3.5,"loss":0.05,"bite":3,"needs":"battery","short":"Small strike, grabs border","detail":"Several small rockets: −5% of the target's ready soldiers and takes a little of its border land. Needs a Rocket Battery."},
  "reinforce":{"name":"Reinforcements","icon":"+","cost":800,"radius":0.0,"short":"+25% of your soldier cap now","detail":"Instantly adds soldiers equal to 25% of your capacity. Price rises 25% each use."},
  "artillery":{"name":"Artillery","icon":"T","cost":1000,"radius":5.0,"loss":0.09,"bite":5,"needs":"battery","short":"Strike · takes border land","detail":"−9% of the target's ready soldiers and takes a bite of its border land. Needs a Rocket Battery. Air Defense can't stop it."},
- "airstrike":{"name":"Air Strike","icon":"J","cost":2000,"radius":7.0,"loss":0.13,"bite":6,"needs":"airfield","air":true,"reach_km":45.0,"short":"Bigger strike · 45 km reach","detail":"−13% of the target's ready soldiers and takes border land. Needs an Airfield within 45 km. Air Defense can shoot it down."},
- "naval":{"name":"Naval Group","icon":"N","cost":3500,"radius":8.0,"loss":0.16,"bite":7,"needs":"shipyard","air":true,"coastal":true,"short":"Heavy strike near water","detail":"−16% of the target's ready soldiers and takes border land. Must target land within 6 km of a big river or the bay. Needs a Naval Yard."},
+ "airstrike":{"name":"Air Strike","icon":"J","cost":2000,"radius":7.0,"loss":0.13,"bite":6,"needs":"airfield","air":true,"reach_km":45.0,"short":"Bigger strike · needs Airfield","detail":"−13% of the target's ready soldiers and takes border land. Needs an Airfield near the target. Air Defense can shoot it down."},
+ "naval":{"name":"Naval Group","icon":"N","cost":3500,"radius":8.0,"loss":0.16,"bite":7,"needs":"shipyard","air":true,"coastal":true,"short":"Heavy strike near water","detail":"−16% of the target's ready soldiers and takes border land. Must target land near the coast. Needs a Naval Yard."},
  "satellite":{"name":"Satellite Beam","icon":"O","cost":9000,"radius":4.0,"loss":0.2,"bite":4,"wreck":true,"air":true,"short":"Destroys buildings","detail":"A fictional orbital beam: −20% of the target's ready soldiers and destroys every building in a 4 km circle."},
  "kinetic":{"name":"Kinetic Strike","icon":"K","cost":15000,"radius":9.0,"loss":0.28,"bite":9,"wreck":true,"air":true,"short":"Biggest strike","detail":"A fictional heavy strike from orbit: −28% of the target's ready soldiers, destroys buildings in a 9 km circle and takes a big bite of border land."}
 }
@@ -75,6 +78,16 @@ const ACCEPT_SCORE=60
 const PEACE_SCORE=50
 const PAYMENT_OPTIONS=[0,100,250]
 var world = WORLD.new()
+# "capital" = the classic D.C. map (older saves); "world" = the made-up world (v0.10).
+var map_kind = "capital"
+# Boats: a Port lets soldiers land on any coast within this many map points.
+const BOAT_RANGE_CELLS = 150
+func use_map(kind:String):
+ if kind==map_kind and world!=null:return
+ map_kind="world" if kind=="world" else "capital"
+ world=WORLD_FICTION.new() if map_kind=="world" else WORLD.new()
+func km(value:float)->float:return value*world.DISTANCE_SCALE
+func land_tribe(id:int)->int:return world.tribe_of[id] if id>=0 and id<world.tribe_of.size() else -1
 var rng = RandomNumberGenerator.new()
 var factions: Array = []
 var cells: Array = []
@@ -155,7 +168,7 @@ func count_tribes():
  if tribes.size()!=world.tribes.size():init_tribes()
  for t in tribes:t.cells=0
  for id in range(cells.size()):
-  if int(cells[id].owner)==-1:tribes[world.tribe_of[id]].cells+=1
+  if int(cells[id].owner)==-1 and land_tribe(id)>=0:tribes[land_tribe(id)].cells+=1
 func tribe_at(id:int)->int:
  return world.tribe_of[id] if id>=0 and id<cells.size() and int(cells[id].owner)==-1 else -1
 func tribe_defense(t:int)->int:
@@ -171,12 +184,12 @@ func grow_tribes():
 func change_owner(id:int,n:int):
  var old=int(cells[id].owner)
  if old==n:return
- if old==-1 and not tribes.is_empty():
-  var t=world.tribe_of[id];tribes[t].cells-=1
+ if old==-1 and not tribes.is_empty() and land_tribe(id)>=0:
+  var t=land_tribe(id);tribes[t].cells-=1
   if int(tribes[t].cells)<=0:
    tribes[t].troops=0
    if n==0:dispatch("The %s joined your nation." % tribe_name(t))
- elif n==-1 and not tribes.is_empty():tribes[world.tribe_of[id]].cells+=1
+ elif n==-1 and not tribes.is_empty() and land_tribe(id)>=0:tribes[land_tribe(id)].cells+=1
  var point:Vector2=world.sectors[id].center
  if old>=0:
   owned_cache[old].erase(id);center_sums[old]-=point
@@ -194,7 +207,7 @@ func change_owner(id:int,n:int):
 func territory_center(n:int)->Vector2:
  return center_sums[n]/maxi(1,owned_cache[n].size())
 func territory_percent(n:int)->float:
- return owned(n).size()*100.0/cells.size()
+ return owned(n).size()*100.0/maxi(1,world.land_count)
 func faction_count()->int:return factions.size()
 func zero_credits()->Array:
  var values:Array=[];values.resize(faction_count());values.fill(0.0);return values
@@ -213,7 +226,8 @@ func rebuild_ownership():
   if int(cells[id].get("settle_until",0))>day:mark_settling(id)
  for id in range(cells.size()):update_frontier_point(id)
  count_tribes()
-func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, seed_number: int = 12345):
+func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, seed_number: int = 12345, map: String = "capital"):
+ use_map(map)
  seed_value = seed_number
  rng.seed = seed_number
  day = 1; tension = 6; difficulty = level; founded = false; sandbox = is_sandbox; ending = ""; pending_story = -1; story_index=0;story_choices.clear()
@@ -224,6 +238,8 @@ func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, 
  for f in FACTIONS:
   factions.append({"name":f.name,"color":"","trait":f.trait,"funds":400,"troops":3200,"influence":68,"research":32,"stability":76.0,"tech":{"industry":0,"admin":0,"science":0,"defense":0,"deterrence":0,"accord":0,"logistics":0,"recruit":0,"barracks":0,"assault":0},"stock":0,"project_end":0,"hq":-1,"hq_level":1,"hq_upgrade_end":0,"actions":0,"decision_index":0})
  factions[0].name=name_text.strip_edges().left(32) if not name_text.strip_edges().is_empty() else "Capital Republic"
+ if map_kind=="world":
+  for i in range(1,faction_count()):factions[i].name=WORLD_RIVAL_NAMES[(i-1)%WORLD_RIVAL_NAMES.size()]
  assign_colors(color_text)
  recruit_credit=zero_credits();cash_credit=zero_credits()
  factions[2].tech.industry=1
@@ -238,8 +254,11 @@ func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, 
   relations.append(row)
  # Seven fictional rivals start at distinct, freely invented game sectors.
  var origins=[0]
- for point in [Vector2(0.25,0.19),Vector2(0.18,0.57),Vector2(0.83,0.76),Vector2(0.77,0.33),Vector2(0.51,0.16),Vector2(0.10,0.27),Vector2(0.52,0.84)]:
-  origins.append(world.hit(Vector2(point.x*world.WIDTH,point.y*world.HEIGHT)))
+ for point in world.start_points:origins.append(int(point))
+ if origins.size()<faction_count():origins=[0]
+ if origins.size()<faction_count():
+  for point in [Vector2(0.25,0.19),Vector2(0.18,0.57),Vector2(0.83,0.76),Vector2(0.77,0.33),Vector2(0.51,0.16),Vector2(0.10,0.27),Vector2(0.52,0.84)]:
+   origins.append(world.hit(Vector2(point.x*world.WIDTH,point.y*world.HEIGHT)))
  for i in range(1,faction_count()):
   establish(i,origins[i]);factions[i].troops=roundi(3200*AI_START_SOLDIERS[difficulty])
  dispatch("Choose any unoccupied sector to found your nation.")
@@ -255,7 +274,7 @@ func assign_colors(player_color:String):
  factions[0].color=chosen.to_html(false)
  for i in range(1,faction_count()):factions[i].color=palette[(i-1)%palette.size()]
 func establish(n:int,id:int):
- if id<0 or id>=cells.size() or cells[id].owner!=-1: return false
+ if id<0 or id>=cells.size() or cells[id].owner!=-1 or world.is_water(id): return false
  change_owner(id,n)
  cells[id].buildings=["industry"];facility_points[id]=true
  var hq_center=world.sectors[id].center
@@ -444,8 +463,13 @@ func start_front(n:int,target:int,fraction:int)->bool:
  if enemy>=0:
   if day<=OPENING_TRUCE:return reject_order(n,"Opening truce: conflicts unlock on day %d." % (OPENING_TRUCE+1))
   if relations[n][enemy].status=="accord":return reject_order(n,"This nation is your ally. Leave the alliance first.")
- var anchor=select_anchor(n,target,enemy)
- if anchor<0:return reject_order(n,"No connected frontier reaches this area.")
+ # On the world map, land on another continent can only be reached by boat: skip the slow route search.
+ var anchor=select_anchor(n,target,enemy) if map_kind!="world" or on_my_landmass(n,target) else -1
+ var landing=false
+ if anchor<0:
+  var boat=landing_issue(n,target)
+  if not boat.is_empty():return reject_order(n,boat)
+  landing=true;anchor=target
  var existing=fronts.filter(func(f):return int(f.owner)==n)
  var same=existing.filter(func(f):return int(f.target)==target and int(f.enemy)==enemy)
  if same.is_empty() and existing.size()>=MAX_FRONTS:return reject_order(n,"Four operations are active. Recall one to start another.")
@@ -454,6 +478,23 @@ func start_front(n:int,target:int,fraction:int)->bool:
  if troops<neutral_soldier_cost(n)*3:return reject_order(n,"Not enough available soldiers. Recruit more or increase commitment.")
  if enemy>=0 and relations[n][enemy].status!="war" and not conflict(n,enemy):return reject_order(n,"Conflict is not available.")
  factions[n].troops-=troops
+ if landing:
+  # Boat landing: take the beach, then spread from there like any other attack.
+  var t=land_tribe(target)
+  var beach_cost=NEUTRAL_COST*4+(tribe_defense(t) if enemy<0 else NEUTRAL_COST*8)
+  if enemy<0 and t>=0:tribes[t].troops=maxi(0,int(tribes[t].troops)-tribe_defense(t))
+  troops-=mini(troops,beach_cost)
+  change_owner(target,n);mark_settling(target)
+  anchor=-1
+  for nb in world.sectors[target].neighbors:
+   if int(cells[nb].owner)==enemy:anchor=nb;break
+  dispatch("%s landed soldiers by boat%s." % [factions[n].name,"" if enemy<0 else " on "+factions[enemy].name+"'s coast"])
+  if enemy==0:last_attack_on_player={"from":n,"troops":troops,"day":day,"weapon":"a boat landing"}
+  if anchor<0 or troops<neutral_soldier_cost(n)*3:
+   factions[n].troops+=troops
+   if n==0:expansion_message="Landed by boat";sync_expansion_marker()
+   return true
+  same=[]
  if not same.is_empty():
   same[0].troops+=troops
  else:
@@ -468,6 +509,44 @@ func start_front(n:int,target:int,fraction:int)->bool:
  sync_expansion_marker()
  return true
 func begin_expansion(id:int)->bool:return start_front(0,id,commit_percent)
+var landmass_cache:Dictionary={}
+var landmass_revision:=-1
+func on_my_landmass(n:int,id:int)->bool:
+ # True if nation n already holds land on the same continent or island as this spot.
+ if world.piece_of.is_empty() or id<0 or id>=world.piece_of.size():return true
+ if landmass_revision!=territory_revision:
+  landmass_cache.clear();landmass_revision=territory_revision
+ if not landmass_cache.has(n):
+  var pieces={}
+  for c in owned(n):pieces[world.piece_of[c]]=true
+  landmass_cache[n]=pieces
+ return landmass_cache[n].has(world.piece_of[id])
+func port_distance(n:int,id:int)->float:
+ # Distance in map points from your nearest working Port to this spot.
+ var best=INF
+ for f in facility_points:
+  if int(cells[f].owner)==n and cells[f].buildings.has("port") and building_active(f):
+   best=minf(best,world.sectors[f].center.distance_to(world.sectors[id].center))
+ return best/(world.WIDTH/world.COLS)
+func landing_issue(n:int,target:int)->String:
+ if map_kind!="world":return "No connected frontier reaches this area."
+ if world.is_water(target):return "That's water. Pick land on the other side."
+ if not world.is_coast(target):return "Boats can only land on a coast. Pick land by the water."
+ var owner=int(cells[target].owner)
+ if owner>=0 and int(factions[owner].hq)==target:return "Boats can't land right on a headquarters."
+ if building_count(n,"port")<=0:return "Water is in the way. Build a Port on your coast to cross by boat."
+ if port_distance(n,target)>BOAT_RANGE_CELLS:return "Too far by boat. Build a Port closer to this coast."
+ return ""
+func boat_target(n:int)->int:
+ # AI: a random reachable coast that isn't ours, preferring empty land.
+ if map_kind!="world" or building_count(n,"port")<=0 or world.coast_cells.is_empty():return -1
+ for attempt in range(40):
+  var id=int(world.coast_cells[rng.randi_range(0,world.coast_cells.size()-1)])
+  var owner=int(cells[id].owner)
+  if owner==n or (owner>=0 and (relations[n][owner].status!="war" or day<=OPENING_TRUCE)):continue
+  if on_my_landmass(n,id):continue
+  if port_distance(n,id)<=BOAT_RANGE_CELLS:return id
+ return -1
 func wave_candidates(f:Dictionary,budget:int)->Array:
  # A click sets the direction of a LOCAL spreading wave, not a shortest path.
  # Every pulse selects a band of frontier points before claiming any of them,
@@ -506,7 +585,7 @@ func capture_front_point(f:Dictionary,id:int)->bool:
   cells[id].job={};cells[id].contest={}
   if n==0:stats.contests+=1
  else:
-  var t=world.tribe_of[id];var extra=tribe_defense(t)
+  var t=land_tribe(id);var extra=tribe_defense(t)
   cost+=extra
   if int(f.troops)<cost:return false
   tribes[t].troops=maxi(0,int(tribes[t].troops)-extra)
@@ -560,7 +639,7 @@ func build_issue(n:int,id:int,kind:String)->String:
  if int(c.get("settle_until",0))>day:return "Territory stabilizes in %d days." % (int(c.settle_until)-day)
  if not c.job.is_empty():return "Construction already in progress."
  if not c.buildings.is_empty() or int(factions[n].hq)==id:return "This spot already has a building or headquarters."
- if BUILDINGS[kind].get("water",false) and not world.near_water(id,2.5):return "Must be within 2.5 km of a big river or the bay."
+ if BUILDINGS[kind].get("water",false) and not world.can_dock(id):return "Must be on the coast." if map_kind=="world" else "Must be within 2.5 km of a big river or the bay."
  return building_unlock_issue(n,kind)
 func can_build(n:int,id:int,kind:String)->bool:return build_issue(n,id,kind).is_empty()
 func building_progress(id:int,day_fraction:float=0.0)->float:
@@ -899,7 +978,7 @@ func nearest_building_km(n:int,kind:String,id:int)->float:
  for f in facility_points:
   if int(cells[f].owner)==n and cells[f].buildings.has(kind):
    best=minf(best,world.sectors[f].center.distance_to(world.sectors[id].center))
- return best/world.WIDTH*world.MAP_WIDTH_KM
+ return best/world.WIDTH*world.MAP_WIDTH_KM/world.DISTANCE_SCALE
 func weapon_issue(n:int,kind:String,id:int=-1)->String:
  if not WEAPONS.has(kind):return "Unknown item."
  if not founded or owned(n).is_empty():return "Found your nation first."
@@ -912,14 +991,14 @@ func weapon_issue(n:int,kind:String,id:int=-1)->String:
  if target<0 or target==n:return "Aim at a rival nation's land."
  if relations[n][target].status=="accord":return "%s is your ally." % factions[target].name
  if day<=OPENING_TRUCE:return "Opening truce: strikes unlock on day %d." % (OPENING_TRUCE+1)
- if kind=="airstrike" and nearest_building_km(n,"airfield",id)>float(w.reach_km):return "Out of range: needs an Airfield within %d km." % int(w.reach_km)
- if w.get("coastal",false) and not world.near_water(id,6.0):return "Naval Groups only reach land within 6 km of a big river or the bay."
+ if kind=="airstrike" and nearest_building_km(n,"airfield",id)>float(w.reach_km):return "Out of range: build an Airfield closer to the target."
+ if w.get("coastal",false) and not world.near_water(id,km(6.0)):return "Naval Groups only reach land near the coast." if map_kind=="world" else "Naval Groups only reach land within 6 km of a big river or the bay."
  return ""
 func intercept_chance(target:int,id:int)->float:
  var sites=0
  for f in facility_points:
   if int(cells[f].owner)==target and cells[f].buildings.has("airdefense"):
-   if world.sectors[f].center.distance_to(world.sectors[id].center)/world.WIDTH*world.MAP_WIDTH_KM<=float(BUILDINGS.airdefense.reach_km):sites+=1
+   if world.sectors[f].center.distance_to(world.sectors[id].center)/world.WIDTH*world.MAP_WIDTH_KM<=km(float(BUILDINGS.airdefense.reach_km)):sites+=1
  return minf(0.85,1.0-pow(1.0-float(BUILDINGS.airdefense.intercept),sites))
 func use_weapon(n:int,kind:String,id:int=-1)->bool:
  if n==0:order_error=""
@@ -939,7 +1018,7 @@ func use_weapon(n:int,kind:String,id:int=-1)->bool:
  if w.get("air",false) and rng.randf()<intercept_chance(target,id):
   last_strike.hit=false
   dispatch("%s's Air Defense shot down %s's %s." % [factions[target].name,factions[n].name,w.name]);return true
- var area=cells_within(id,float(w.radius))
+ var area=cells_within(id,km(float(w.radius)))
  if kind=="jammer":
   factions[target].jammed_until=day+int(w.jam_days)
   for f in fronts.duplicate():
@@ -989,6 +1068,9 @@ func ai(n:int):
    if options.is_empty():break
    target=int(options[rng.randi_range(0,options.size()-1)]);visited[target]=true
   choices.append({"w":88 if land.size()<4450 else 64,"kind":"claim","id":target})
+ if map_kind=="world" and available_troops(n)>900 and fronts.filter(func(f):return int(f.owner)==n).size()<2 and (neutral.size()<40 or rng.randf()<0.18):
+  var shore=boat_target(n)
+  if shore>=0:choices.append({"w":95 if neutral.size()<40 else 30,"kind":"claim","id":shore})
  if hq_level(n)<HQ_MAX_LEVEL and day>=5 and hq_upgrade_issue(n).is_empty():choices.append({"w":72,"kind":"hq_upgrade","id":0})
  var available=land.filter(func(id):return cells[id].job.is_empty() and cells[id].buildings.is_empty() and int(cells[id].settle_until)<=day)
  for kind in PLAYABLE_BUILDINGS:
@@ -1001,11 +1083,12 @@ func ai(n:int):
   var spot=available[rng.randi_range(0,available.size()-1)]
   if BUILDINGS[kind].get("water",false):
    spot=-1
-   for attempt in range(25):
+   for attempt in range(60 if map_kind=="world" else 25):
     var c=available[rng.randi_range(0,available.size()-1)]
-    if world.near_water(c,2.5):spot=c;break
+    if world.can_dock(c):spot=c;break
    if spot<0:continue
    weight=34 if building_count(n,kind)<2 else 12
+   if map_kind=="world" and kind=="port" and building_count(n,"port")==0 and neutral.size()<40:weight=120
   choices.append({"w":weight,"kind":"build","id":spot,"building":kind})
  var my_allies=allies(n)
  for m in range(faction_count()):
@@ -1173,7 +1256,7 @@ func tick(recruit_daily:bool=true):
  check_end()
  if ending.is_empty():queue_decisions()
 func snapshot()->Dictionary:
- return {"version":"0.9","grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers,"peace_offers":peace_offers,"demands":demands,"alliances":alliances,"next_alliance_id":next_alliance_id,"pending_decision":pending_decision,"decision_defer_until":decision_defer_until,"recruit_credit":recruit_credit,"cash_credit":cash_credit,"tribes":tribes.map(func(t):return int(t.troops))}
+ return {"version":"0.10","map":map_kind,"grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers,"peace_offers":peace_offers,"demands":demands,"alliances":alliances,"next_alliance_id":next_alliance_id,"pending_decision":pending_decision,"decision_defer_until":decision_defer_until,"recruit_credit":recruit_credit,"cash_credit":cash_credit,"tribes":tribes.map(func(t):return int(t.troops))}
 func same_extent_grid(old_cols:int)->bool:
  return SAME_EXTENT_GRIDS.any(func(g):return g.x==old_cols)
 func grid_extent(old_cols:int)->Rect2:
@@ -1193,9 +1276,17 @@ func migrate_position(pos:Array,old_cols:int)->Vector2:
  var extent=world.LEGACY_LAND
  return world.geo(extent.position.x+float(pos[0])/1080.0*extent.size.x,extent.end.y-float(pos[1])/(682.0 if old_cols==64 else 670.0)*extent.size.y)
 func restore(data:Dictionary)->bool:
- if data.get("version","") not in ["0.3","0.4","0.6","0.7","0.8","0.9"] or not data.has_all(["day","tension","factions","cells","relations","events","stats","story_index","pending_story","story_choices","rng_state","founded","difficulty","sandbox","ending"]):return false
+ # Older saves are all on the classic D.C. map. If the save is bad, keep the current map.
+ var previous_world=world;var previous_kind=map_kind
+ use_map("world" if str(data.get("map","capital"))=="world" else "capital")
+ var ok=restore_save(data)
+ if not ok:world=previous_world;map_kind=previous_kind
+ return ok
+func restore_save(data:Dictionary)->bool:
+ if data.get("version","") not in ["0.3","0.4","0.6","0.7","0.8","0.9","0.10"] or not data.has_all(["day","tension","factions","cells","relations","events","stats","story_index","pending_story","story_choices","rng_state","founded","difficulty","sandbox","ending"]):return false
  var old_cols=int(data.get("grid_cols",64));var old_rows=int(data.get("grid_rows",40))
  if not ((old_cols==64 and old_rows==40) or (old_cols==96 and old_rows==60) or (old_cols==144 and old_rows==90) or SAME_EXTENT_GRIDS.has(Vector2i(old_cols,old_rows)) or (old_cols==world.COLS and old_rows==world.ROWS)):return false
+ if map_kind=="world" and (old_cols!=world.COLS or old_rows!=world.ROWS):return false
  if not data.factions is Array or data.factions.size() not in [6,FACTIONS.size()] or not data.cells is Array or data.cells.size()!=old_cols*old_rows or not data.relations is Array or data.relations.size()!=data.factions.size():return false
  for row in data.relations:
   if not row is Array or row.size()!=data.factions.size():return false
