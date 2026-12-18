@@ -251,6 +251,23 @@ func build_tribes():
   tribe_of[id]=best;tribes[best].cells+=1;sums[best]+=c
  for t in range(tribes.size()):
   if tribes[t].cells>0:tribes[t].center=sums[t]/tribes[t].cells
+# Big water: the Potomac, the larger tidal rivers and the bay along the east edge.
+const BIG_WATER=["Patapsco River","Baltimore Harbor","Severn River","South River","Patuxent River (lower)","Rappahannock River","Occoquan River","Anacostia"]
+func near_water(id:int,km:float)->bool:
+ if id<0 or id>=sectors.size():return false
+ var p:Vector2=sectors[id].center
+ var limit=km_to_world(km)
+ if WIDTH-p.x<=limit and lonlat(p).y<39.25:return true
+ for i in range(river.size()-1):
+  if Geometry2D.get_closest_point_to_segment(p,river[i],river[i+1]).distance_to(p)<=limit:return true
+ for i in range(anacostia.size()-1):
+  if Geometry2D.get_closest_point_to_segment(p,anacostia[i],anacostia[i+1]).distance_to(p)<=limit:return true
+ for stream in STREAMS:
+  if not BIG_WATER.has(stream[0]):continue
+  var pts=geo_path(stream[2])
+  for i in range(pts.size()-1):
+   if Geometry2D.get_closest_point_to_segment(p,pts[i],pts[i+1]).distance_to(p)<=limit:return true
+ return false
 func hit(p: Vector2) -> int:
  if p.x<0 or p.y<0 or p.x>=WIDTH or p.y>=HEIGHT:return -1
  return mini(ROWS-1,int(p.y/HEIGHT*ROWS))*COLS+mini(COLS-1,int(p.x/WIDTH*COLS))

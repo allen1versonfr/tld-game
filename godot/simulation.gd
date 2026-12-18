@@ -21,12 +21,34 @@ const BUILDINGS = {
  "industry":{"name":"Industry","icon":"I","cost":65,"days":2,"cash":18,"short":"+$18/day","detail":"Generates $18 every game day. Build industry to finance your next facilities."},
  "civic":{"name":"Barracks","icon":"B","cost":55,"days":2,"influence":2,"capacity":1800,"recruit":260,"short":"+1,800 soldier cap","detail":"Raises your soldier capacity by 1,800 and recruits 260 extra soldiers per day."},
  "guard":{"name":"Fort","icon":"F","cost":60,"days":2,"capacity":400,"defense":2,"adjacent_defense":1,"short":"Harder to attack","detail":"Makes its own ground and the land around it cost attackers more soldiers. Also adds 400 soldier capacity."},
+ # v0.9 military buildings. Several unlock shop weapons.
+ "port":{"name":"River Port","icon":"P","cost":120,"days":3,"cash":12,"water":true,"short":"+$12/day · on water","detail":"Earns $12 every day. Must be built within 2.5 km of a big river or the bay."},
+ "bunker":{"name":"Bunker","icon":"K","cost":110,"days":3,"capacity":300,"armor":0.15,"short":"−15% strike losses","detail":"Each bunker cuts the soldiers you lose to enemy strikes by 15% (up to 60%) and adds 300 soldier capacity."},
+ "battery":{"name":"Rocket Battery","icon":"R","cost":150,"days":3,"short":"Unlocks Artillery, Rocket Salvo","detail":"Needed to fire Artillery and Rocket Salvos from the shop."},
+ "airdefense":{"name":"Air Defense","icon":"A","cost":180,"days":3,"intercept":0.4,"reach_km":9.0,"short":"Shoots down strikes","detail":"Each site has a 40% chance to shoot down an enemy air, naval or satellite strike aimed within 9 km (several sites stack, up to 85%)."},
+ "airfield":{"name":"Airfield","icon":"J","cost":220,"days":4,"short":"Unlocks Air Strike","detail":"Needed for Air Strikes. Air Strikes reach up to 45 km from your airfields."},
+ "shipyard":{"name":"Naval Yard","icon":"N","cost":260,"days":4,"water":true,"short":"Unlocks Naval Group","detail":"Needed for Naval Group strikes. Must be built on water. Naval Groups hit land near rivers and the bay."},
  # Retired in v0.6 to keep the game simple. Kept so older saves still load.
  "lab":{"name":"Laboratory","icon":"R","cost":75,"days":3,"research":3,"legacy":true,"short":"Retired","detail":"Retired facility from older versions."},
  "shield":{"name":"Shield network","icon":"S","cost":95,"days":3,"mitigation":18,"legacy":true,"short":"Retired","detail":"Retired facility from older versions."},
  "program":{"name":"Deterrence bureau","icon":"D","cost":110,"days":3,"legacy":true,"short":"Retired","detail":"Retired facility from older versions."}
 }
-const PLAYABLE_BUILDINGS=["industry","civic","guard"]
+const PLAYABLE_BUILDINGS=["civic","industry","port","guard","bunker","battery","airdefense","airfield","shipyard"]
+# Shop weapons. Fictional, abstract and conventional: no weapons of mass
+# destruction. radius is in kilometers; loss is the share of the target
+# nation's ready soldiers removed; bite captures that many passes of enemy
+# border land around the impact; wreck destroys buildings in the radius.
+const WEAPONS={
+ "jammer":{"name":"Signal Jammer","icon":"W","cost":350,"radius":6.0,"loss":0.0,"bite":0,"jam_days":4,"short":"Rival can't attack for 4 days","detail":"Jams a rival nation: its attacks stop and it can't start new ones for 4 days; its buildings in the area stop working."},
+ "salvo":{"name":"Rocket Salvo","icon":"S","cost":600,"radius":3.5,"loss":0.05,"bite":3,"needs":"battery","short":"Small strike, grabs border","detail":"Several small rockets: −5% of the target's ready soldiers and takes a little of its border land. Needs a Rocket Battery."},
+ "reinforce":{"name":"Reinforcements","icon":"+","cost":800,"radius":0.0,"short":"+25% of your soldier cap now","detail":"Instantly adds soldiers equal to 25% of your capacity. Price rises 25% each use."},
+ "artillery":{"name":"Artillery","icon":"T","cost":1000,"radius":5.0,"loss":0.09,"bite":5,"needs":"battery","short":"Strike · takes border land","detail":"−9% of the target's ready soldiers and takes a bite of its border land. Needs a Rocket Battery. Air Defense can't stop it."},
+ "airstrike":{"name":"Air Strike","icon":"J","cost":2000,"radius":7.0,"loss":0.13,"bite":6,"needs":"airfield","air":true,"reach_km":45.0,"short":"Bigger strike · 45 km reach","detail":"−13% of the target's ready soldiers and takes border land. Needs an Airfield within 45 km. Air Defense can shoot it down."},
+ "naval":{"name":"Naval Group","icon":"N","cost":3500,"radius":8.0,"loss":0.16,"bite":7,"needs":"shipyard","air":true,"coastal":true,"short":"Heavy strike near water","detail":"−16% of the target's ready soldiers and takes border land. Must target land within 6 km of a big river or the bay. Needs a Naval Yard."},
+ "satellite":{"name":"Satellite Beam","icon":"O","cost":9000,"radius":4.0,"loss":0.2,"bite":4,"wreck":true,"air":true,"short":"Destroys buildings","detail":"A fictional orbital beam: −20% of the target's ready soldiers and destroys every building in a 4 km circle."},
+ "kinetic":{"name":"Kinetic Strike","icon":"K","cost":15000,"radius":9.0,"loss":0.28,"bite":9,"wreck":true,"air":true,"short":"Biggest strike","detail":"A fictional heavy strike from orbit: −28% of the target's ready soldiers, destroys buildings in a 9 km circle and takes a big bite of border land."}
+}
+const WEAPON_ORDER=["jammer","salvo","reinforce","artillery","airstrike","naval","satellite","kinetic"]
 # Research is now a series of yes/no decisions that pop up during the story.
 # "yes" names the upgrade a Yes buys; "trust" changes trust with every government.
 # Every story decision has a real trade-off: saying YES costs money now and
@@ -75,6 +97,7 @@ var next_alliance_id=1
 var peace_offers:Dictionary={}
 # AI demands to the player: nation -> {"kind":"tribute"|"surrender","amount":dollars,"until":day}
 var last_attack_on_player:Dictionary={}
+var last_strike:Dictionary={}
 # Neutral local groups: troops and remaining land, indexed like world.tribes.
 var tribes:Array=[]
 var demands:Dictionary={}
@@ -194,7 +217,7 @@ func reset(name_text: String, color_text: String, level: int, is_sandbox: bool, 
  seed_value = seed_number
  rng.seed = seed_number
  day = 1; tension = 6; difficulty = level; founded = false; sandbox = is_sandbox; ending = ""; pending_story = -1; story_index=0;story_choices.clear()
- pending_decision=-1;decision_defer_until=0;alliances.clear();next_alliance_id=1;peace_offers.clear();demands.clear();last_attack_on_player={}
+ pending_decision=-1;decision_defer_until=0;alliances.clear();next_alliance_id=1;peace_offers.clear();demands.clear();last_attack_on_player={};last_strike={}
  stats = {"claims":0,"builds":0,"research":0,"contests":0,"accords":0,"projects":0}
  events.clear(); factions.clear(); cells.clear(); relations.clear()
  reset_caches();expansion_target=-1;expansion_message="";fronts.clear();offers.clear();order_error="";next_front_id=1;commit_percent=35;territory_revision+=1
@@ -278,7 +301,7 @@ func border(n:int,owner:int=-2)->Array:
 func building_count(n:int,kind:String)->int:
  var total=0
  for i in facility_points:
-  if int(cells[i].owner)==n:total+=cells[i].buildings.count(kind)
+  if int(cells[i].owner)==n and int(cells[i].get("jammed_until",0))<=day:total+=cells[i].buildings.count(kind)
  return total
 func mark_settling(id:int):
  if settling_points.has(id):return
@@ -324,7 +347,7 @@ func rebuild_hq(n:int,id:int)->bool:
 func upgrade_level(n:int,key:String)->int:
  return int(factions[n].tech.get(key,0))
 func troop_capacity(n:int)->int:
- var base=3800+hq_level(n)*HQ_CAPACITY+roundi(settled_area(n)/DENSITY_SCALE*65)+building_count(n,"civic")*BUILDINGS.civic.capacity+building_count(n,"guard")*BUILDINGS.guard.capacity
+ var base=3800+hq_level(n)*HQ_CAPACITY+roundi(settled_area(n)/DENSITY_SCALE*65)+building_count(n,"civic")*BUILDINGS.civic.capacity+building_count(n,"guard")*BUILDINGS.guard.capacity+building_count(n,"bunker")*BUILDINGS.bunker.capacity
  return roundi(base*(1.0+0.2*upgrade_level(n,"barracks")))
 func troop_regen(n:int)->int:
  var base=300+hq_level(n)*HQ_RECRUIT+roundi(settled_area(n)/DENSITY_SCALE*4)+building_count(n,"civic")*BUILDINGS.civic.recruit
@@ -344,7 +367,7 @@ func build_cost(n:int,kind:String)->int:
 func income(n:int)->Dictionary:
  var v=factions[n]
  var territory=owned(n)
- var funds=16+hq_level(n)*HQ_CASH+settled_area(n)/DENSITY_SCALE/8.0+building_count(n,"industry")*BUILDINGS.industry.cash+upgrade_level(n,"industry")*INDUSTRY_UPGRADE_CASH-upgrade_level(n,"upkeep")*UPKEEP_CASH
+ var funds=16+hq_level(n)*HQ_CASH+settled_area(n)/DENSITY_SCALE/8.0+building_count(n,"industry")*BUILDINGS.industry.cash+building_count(n,"port")*BUILDINGS.port.cash+upgrade_level(n,"industry")*INDUSTRY_UPGRADE_CASH-upgrade_level(n,"upkeep")*UPKEEP_CASH
  var research=1+building_count(n,"lab")*BUILDINGS.lab.research+v.tech.science*2
  var influence=1+territory.size()/AREA_UNIT/3+building_count(n,"civic")*BUILDINGS.civic.influence+v.tech.admin
  for r in relations[n]:
@@ -426,6 +449,7 @@ func start_front(n:int,target:int,fraction:int)->bool:
  var existing=fronts.filter(func(f):return int(f.owner)==n)
  var same=existing.filter(func(f):return int(f.target)==target and int(f.enemy)==enemy)
  if same.is_empty() and existing.size()>=MAX_FRONTS:return reject_order(n,"Four operations are active. Recall one to start another.")
+ if int(factions[n].get("jammed_until",0))>day:return reject_order(n,"Your signals are jammed for %d more days." % (int(factions[n].jammed_until)-day))
  var troops=mini(available_troops(n),roundi(available_troops(n)*clampi(fraction,10,100)/100.0))
  if troops<neutral_soldier_cost(n)*3:return reject_order(n,"Not enough available soldiers. Recruit more or increase commitment.")
  if enemy>=0 and relations[n][enemy].status!="war" and not conflict(n,enemy):return reject_order(n,"Conflict is not available.")
@@ -536,6 +560,7 @@ func build_issue(n:int,id:int,kind:String)->String:
  if int(c.get("settle_until",0))>day:return "Territory stabilizes in %d days." % (int(c.settle_until)-day)
  if not c.job.is_empty():return "Construction already in progress."
  if not c.buildings.is_empty() or int(factions[n].hq)==id:return "This spot already has a building or headquarters."
+ if BUILDINGS[kind].get("water",false) and not world.near_water(id,2.5):return "Must be within 2.5 km of a big river or the bay."
  return building_unlock_issue(n,kind)
 func can_build(n:int,id:int,kind:String)->bool:return build_issue(n,id,kind).is_empty()
 func building_progress(id:int,day_fraction:float=0.0)->float:
@@ -850,6 +875,102 @@ func queue_decisions():
    var yes=int(factions[n].funds)>=roundi(cost*1.5) and rng.randf()<0.55
    if yes:pay(n,cost)
    apply_decision(n,i,yes)
+# --- Shop weapons ----------------------------------------------------------
+func weapon_cost(n:int,kind:String)->int:
+ var uses=int(factions[n].get("weapon_uses",{}).get(kind,0))
+ var grow=0.25 if kind=="reinforce" else 0.1
+ return roundi(int(WEAPONS[kind].cost)*(1.0+grow*mini(uses,12))/10.0)*10
+func cells_within(id:int,km:float)->Array:
+ var out:Array=[]
+ if id<0 or id>=cells.size():return out
+ var r=int(ceil(km/world.MAP_WIDTH_KM*world.COLS))
+ var col=id%world.COLS;var row=id/world.COLS
+ var r2=float(r*r)
+ for dy in range(-r,r+1):
+  var y=row+dy
+  if y<0 or y>=world.ROWS:continue
+  for dx in range(-r,r+1):
+   var x=col+dx
+   if x<0 or x>=world.COLS or dx*dx+dy*dy>r2:continue
+   out.append(y*world.COLS+x)
+ return out
+func nearest_building_km(n:int,kind:String,id:int)->float:
+ var best=INF
+ for f in facility_points:
+  if int(cells[f].owner)==n and cells[f].buildings.has(kind):
+   best=minf(best,world.sectors[f].center.distance_to(world.sectors[id].center))
+ return best/world.WIDTH*world.MAP_WIDTH_KM
+func weapon_issue(n:int,kind:String,id:int=-1)->String:
+ if not WEAPONS.has(kind):return "Unknown item."
+ if not founded or owned(n).is_empty():return "Found your nation first."
+ var w=WEAPONS[kind]
+ if w.has("needs") and building_count(n,w.needs)<=0:return "Needs a %s." % BUILDINGS[w.needs].name
+ if not can_pay(n,weapon_cost(n,kind)):return "Need $%d more." % (weapon_cost(n,kind)-int(factions[n].funds))
+ if kind=="reinforce":return ""
+ if id<0:return "Click a rival nation's land."
+ var target=int(cells[id].owner)
+ if target<0 or target==n:return "Aim at a rival nation's land."
+ if relations[n][target].status=="accord":return "%s is your ally." % factions[target].name
+ if day<=OPENING_TRUCE:return "Opening truce: strikes unlock on day %d." % (OPENING_TRUCE+1)
+ if kind=="airstrike" and nearest_building_km(n,"airfield",id)>float(w.reach_km):return "Out of range: needs an Airfield within %d km." % int(w.reach_km)
+ if w.get("coastal",false) and not world.near_water(id,6.0):return "Naval Groups only reach land within 6 km of a big river or the bay."
+ return ""
+func intercept_chance(target:int,id:int)->float:
+ var sites=0
+ for f in facility_points:
+  if int(cells[f].owner)==target and cells[f].buildings.has("airdefense"):
+   if world.sectors[f].center.distance_to(world.sectors[id].center)/world.WIDTH*world.MAP_WIDTH_KM<=float(BUILDINGS.airdefense.reach_km):sites+=1
+ return minf(0.85,1.0-pow(1.0-float(BUILDINGS.airdefense.intercept),sites))
+func use_weapon(n:int,kind:String,id:int=-1)->bool:
+ if n==0:order_error=""
+ var issue=weapon_issue(n,kind,id)
+ if not issue.is_empty():return reject_order(n,issue)
+ var w=WEAPONS[kind]
+ pay(n,weapon_cost(n,kind))
+ var uses:Dictionary=factions[n].get("weapon_uses",{});uses[kind]=int(uses.get(kind,0))+1;factions[n].weapon_uses=uses
+ factions[n].actions+=1
+ last_strike={"kind":kind,"by":n,"at":id,"day":day,"hit":true}
+ if kind=="reinforce":
+  var added=roundi(troop_capacity(n)*0.25)
+  factions[n].troops=int(factions[n].troops)+added
+  dispatch("%s called in %d reinforcements." % [factions[n].name,added]);return true
+ var target=int(cells[id].owner)
+ if relations[n][target].status!="war":conflict(n,target)
+ if w.get("air",false) and rng.randf()<intercept_chance(target,id):
+  last_strike.hit=false
+  dispatch("%s's Air Defense shot down %s's %s." % [factions[target].name,factions[n].name,w.name]);return true
+ var area=cells_within(id,float(w.radius))
+ if kind=="jammer":
+  factions[target].jammed_until=day+int(w.jam_days)
+  for f in fronts.duplicate():
+   if int(f.owner)==target:recall_front(int(f.id),"Signals jammed")
+  for c in area:
+   if int(cells[c].owner)==target and facility_points.has(c):cells[c].jammed_until=day+int(w.jam_days)
+  dispatch("%s jammed %s's signals for %d days." % [factions[n].name,factions[target].name,int(w.jam_days)]);return true
+ # Soldiers lost, reduced by the target's bunkers.
+ var armor=minf(0.6,building_count(target,"bunker")*float(BUILDINGS.bunker.armor))
+ var lost=roundi(available_troops(target)*float(w.loss)*(1.0-armor))
+ factions[target].troops=maxi(0,int(factions[target].troops)-lost)
+ var wrecked=0
+ if w.get("wreck",false):
+  for c in area:
+   if int(cells[c].owner)==target and not cells[c].buildings.is_empty() and int(factions[target].hq)!=c:
+    wrecked+=cells[c].buildings.size();cells[c].buildings.clear();cells[c].positions.clear()
+  if wrecked>0:terrain_epoch+=1
+ # Take enemy land in the strike zone that touches your border.
+ var taken=0
+ for bite_round in range(int(w.bite)):
+  var grabbed:Array=[]
+  for c in area:
+   if int(cells[c].owner)==target and adjacent(n,c) and int(factions[target].hq)!=c:grabbed.append(c)
+  if grabbed.is_empty():break
+  for c in grabbed:change_owner(c,n);mark_settling(c);taken+=1
+ for c in area:
+  if int(cells[c].owner)==target:cells[c].settle_until=maxi(int(cells[c].settle_until),day+3)
+ dispatch("%s hit %s with %s: −%d soldiers%s%s." % [factions[n].name,factions[target].name,w.name,lost,(", %d buildings destroyed" % wrecked) if wrecked>0 else "",(", %d points taken" % taken) if taken>0 else ""])
+ if target==0 and n!=0:last_attack_on_player={"from":n,"troops":lost,"day":day,"weapon":w.name}
+ return true
+func building_active(id:int)->bool:return int(cells[id].get("jammed_until",0))<=day
 # --- Rival AI --------------------------------------------------------------
 func ai(n:int):
  var v=factions[n]
@@ -876,7 +997,16 @@ func ai(n:int):
   if kind=="industry" and building_count(n,kind)<3:weight=91 if n in [2,6] else 75
   if kind=="civic" and building_count(n,kind)<2:weight=83
   if kind=="guard":weight=50 if n==1 else 32
-  choices.append({"w":weight,"kind":"build","id":available[rng.randi_range(0,available.size()-1)],"building":kind})
+  if kind in ["battery","airfield","airdefense","bunker"]:weight=30 if building_count(n,kind)==0 and day>12 else 14
+  var spot=available[rng.randi_range(0,available.size()-1)]
+  if BUILDINGS[kind].get("water",false):
+   spot=-1
+   for attempt in range(25):
+    var c=available[rng.randi_range(0,available.size()-1)]
+    if world.near_water(c,2.5):spot=c;break
+   if spot<0:continue
+   weight=34 if building_count(n,kind)<2 else 12
+  choices.append({"w":weight,"kind":"build","id":spot,"building":kind})
  var my_allies=allies(n)
  for m in range(faction_count()):
   if m==n or owned(m).is_empty():continue
@@ -909,6 +1039,19 @@ func ai(n:int):
   var stronger=total_soldiers(n)>total_soldiers(0)*1.3
   if r0.status=="war" and stronger and not peace_offers.has(n):choices.append({"w":60,"kind":"demand","id":0,"demand":"surrender"})
   elif r0.status=="neutral" and stronger and difficulty>=1 and day>OPENING_TRUCE+6 and not border(n,0).is_empty():choices.append({"w":34+difficulty*6,"kind":"demand","id":0,"demand":"tribute"})
+ # Strikes on enemies, using the same shop and prices as the player.
+ if day>OPENING_TRUCE+8 and rng.randf()<0.35:
+  for m in range(faction_count()):
+   if m==n or owned(m).is_empty() or relations[n][m].status!="war":continue
+   var edge=border(n,m)
+   if edge.is_empty():continue
+   var spot=int(edge[rng.randi_range(0,edge.size()-1)])
+   for kind in ["kinetic","satellite","naval","airstrike","artillery","salvo","jammer"]:
+    if int(factions[n].funds)>=weapon_cost(n,kind)*2 and weapon_issue(n,kind,spot).is_empty():
+     choices.append({"w":58+difficulty*6,"kind":"strike","id":spot,"weapon":kind});break
+   break
+ if int(factions[n].troops)<troop_capacity(n)*0.3 and int(factions[n].funds)>=weapon_cost(n,"reinforce")*3 and rng.randf()<0.3:
+  choices.append({"w":55,"kind":"strike","id":-1,"weapon":"reinforce"})
  for c in choices:c.w+=rng.randi_range(0,14)
  choices.sort_custom(func(a,b):return a.w>b.w)
  if choices.is_empty():return
@@ -924,6 +1067,7 @@ func ai(n:int):
    var candidates=border(n,int(c.id))
    if not candidates.is_empty():start_front(n,int(candidates[rng.randi_range(0,candidates.size()-1)]),45)
   "peace":ceasefire(n,c.id)
+  "strike":use_weapon(n,c.weapon,int(c.id))
   "demand":
    var amount=clampi(roundi(int(factions[0].funds)*0.3/10.0)*10,100,1500)
    make_demand(n,c.demand,amount)
@@ -1029,7 +1173,7 @@ func tick(recruit_daily:bool=true):
  check_end()
  if ending.is_empty():queue_decisions()
 func snapshot()->Dictionary:
- return {"version":"0.8","grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers,"peace_offers":peace_offers,"demands":demands,"alliances":alliances,"next_alliance_id":next_alliance_id,"pending_decision":pending_decision,"decision_defer_until":decision_defer_until,"recruit_credit":recruit_credit,"cash_credit":cash_credit,"tribes":tribes.map(func(t):return int(t.troops))}
+ return {"version":"0.9","grid_cols":world.COLS,"grid_rows":world.ROWS,"day":day,"tension":tension,"founded":founded,"difficulty":difficulty,"sandbox":sandbox,"ending":ending,"factions":factions,"cells":cells,"relations":relations,"events":events,"stats":stats,"story_index":story_index,"pending_story":pending_story,"story_choices":story_choices,"rng_state":str(rng.state),"fronts":fronts,"next_front_id":next_front_id,"commit_percent":commit_percent,"offers":offers,"peace_offers":peace_offers,"demands":demands,"alliances":alliances,"next_alliance_id":next_alliance_id,"pending_decision":pending_decision,"decision_defer_until":decision_defer_until,"recruit_credit":recruit_credit,"cash_credit":cash_credit,"tribes":tribes.map(func(t):return int(t.troops))}
 func same_extent_grid(old_cols:int)->bool:
  return SAME_EXTENT_GRIDS.any(func(g):return g.x==old_cols)
 func grid_extent(old_cols:int)->Rect2:
@@ -1049,7 +1193,7 @@ func migrate_position(pos:Array,old_cols:int)->Vector2:
  var extent=world.LEGACY_LAND
  return world.geo(extent.position.x+float(pos[0])/1080.0*extent.size.x,extent.end.y-float(pos[1])/(682.0 if old_cols==64 else 670.0)*extent.size.y)
 func restore(data:Dictionary)->bool:
- if data.get("version","") not in ["0.3","0.4","0.6","0.7","0.8"] or not data.has_all(["day","tension","factions","cells","relations","events","stats","story_index","pending_story","story_choices","rng_state","founded","difficulty","sandbox","ending"]):return false
+ if data.get("version","") not in ["0.3","0.4","0.6","0.7","0.8","0.9"] or not data.has_all(["day","tension","factions","cells","relations","events","stats","story_index","pending_story","story_choices","rng_state","founded","difficulty","sandbox","ending"]):return false
  var old_cols=int(data.get("grid_cols",64));var old_rows=int(data.get("grid_rows",40))
  if not ((old_cols==64 and old_rows==40) or (old_cols==96 and old_rows==60) or (old_cols==144 and old_rows==90) or SAME_EXTENT_GRIDS.has(Vector2i(old_cols,old_rows)) or (old_cols==world.COLS and old_rows==world.ROWS)):return false
  if not data.factions is Array or data.factions.size() not in [6,FACTIONS.size()] or not data.cells is Array or data.cells.size()!=old_cols*old_rows or not data.relations is Array or data.relations.size()!=data.factions.size():return false
