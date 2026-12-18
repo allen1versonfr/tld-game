@@ -1,3 +1,11 @@
+## Unreleased — robot playtester and fixes from its results
+
+- **Robot playtester** (`godot/tests/bot_playtest.gd`): plays a whole game headless the same way the real game advances time, in four styles (Turtle, Builder, Warlord, Diplomat), and writes a JSON report: outcome, land over time, HQ loss, attacks, boats, freezes, refused orders. Used for an overnight run of 160+ games per batch.
+- **Alliance win needs you to lead it:** "The new accord" now also requires you to be the alliance's biggest member. Before, you could win while owning almost nothing.
+- **No more freeze each game day:** rival nations take their daily turns in separate frames instead of all at once.
+- **Signal Jammer cooldown:** a nation can't be jammed again for 6 days after a jam ends (rivals were jamming each other and you non-stop).
+- Smoke tests free each test world after use (peak memory about 13 GB → 6 GB).
+
 ## v0.10.0 — A new made-up world, water you must cross by boat, HD map
 
 - **A brand-new original world** (Ali: "we have outgrown this map, make your own"). Five continents (Aurelia, Veyland, Morrowmark, Solenne, Thalor), islands and named seas, all made up. 832×520 points, about 140,000 of them land. Clean flat atlas look with hill shading, deep and shallow sea, and a crisp dark coastline, like the reference videos' look but with our own art. Rivals have new world names (Veyl Dominion, Sunward Compact, Iron Tide Union, Halcyon Republic, Ashen Crown, Morrow League, Free Isles Accord) and start spread across the continents. About 90 neutral local groups.

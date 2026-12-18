@@ -55,6 +55,7 @@ func run():
  check(restored.restore(saved),"restore serialized save")
  check(restored.day==sim.day and restored.owned(0).size()==sim.owned(0).size(),"save roundtrip")
  restored.tick()
+ restored=null
  for dif in range(4):
   for seed_number in range(2):
    var s=Sim.new();s.reset("Test","63c9b1",dif,false,seed_number+100);s.establish(0,0)
@@ -99,6 +100,7 @@ func run():
  check(ws.weapon_issue(0,"kinetic",ws.cells.size()-1)!="","can't aim at empty land")
  var shop_save=Sim.new()
  check(shop_save.restore(JSON.parse_string(JSON.stringify(ws.snapshot()))) and int(shop_save.factions[0].weapon_uses.get("reinforce",0))==1,"shop use counts saved")
+ shop_save=null
  var coast=-1;var inland=-1
  for c in range(0,ws.cells.size(),97):
   if coast<0 and ws.world.near_water(c,2.5):coast=c
@@ -114,6 +116,7 @@ func run():
  var saved_front=Sim.new()
  check(saved_front.restore(JSON.parse_string(JSON.stringify(ftest.snapshot()))),"front save roundtrip")
  check(saved_front.player_fronts().size()==2 and saved_front.committed(0)==ftest.committed(0),"fronts survive save")
+ saved_front=null
  ftest.expansion_step(3)
  check(int(ftest.factions[0].funds)==money,"territory does not spend credits")
  var before_recall=ftest.available_troops(0)+ftest.committed(0)
@@ -150,6 +153,7 @@ func run():
  var scaled=Sim.new()
  check(scaled.restore(legacy),"migrate original 64x40 map save")
  check(scaled.cells.size()==194400 and scaled.owned(0).size()>4 and scaled.building_count(0,"industry")==1,"scale old territory and preserve HQ facility")
+ scaled=null
  # Migrate the immediately previous 96×60 saves without warping facility positions.
  var prev=JSON.parse_string(JSON.stringify(ftest.snapshot()))
  prev.grid_cols=96;prev.grid_rows=60;prev.cells=[];prev.fronts=[]
@@ -165,6 +169,7 @@ func run():
  check(prevm.cells[moved_hq].owner==0 and prevm.building_count(0,"industry")==1,"migrated HQ and facility")
  var expected_pos=prevm.migrate_position([old_pos.x,old_pos.y],96)
  var migrated_pos=prevm.cells[prevm.world.hit(expected_pos)].positions
+ prevm=null
  check(not migrated_pos.is_empty() and is_equal_approx(float(migrated_pos[0][1]),expected_pos.y),"96x60 save preserves exact drop location")
  # Recruitment accumulates during a day rather than jumping and respects total cap.
  var recruits=Sim.new();recruits.reset("Recruitment","63c9b1",1,true,39);recruits.establish(0,0)
@@ -189,6 +194,7 @@ func run():
     if recruits.cells[nb].owner!=n:expected[nb]=true
   var actual=recruits.border(n)
   check(actual.size()==expected.size() and actual.all(func(id):return expected.has(id)),"incremental frontier matches reference scan")
+ recruits=null
  var broad=Sim.new();broad.reset("Wave test","63c9b1",1,true,41);broad.establish(0,0)
  var broad_before=broad.owned(0).size()
  check(broad.start_front(0,1*broad.world.COLS+10,75),"start spreading wave")
@@ -196,11 +202,13 @@ func run():
  var rows={};var cols={}
  for id in broad.owned(0):rows[id/broad.world.COLS]=true;cols[id%broad.world.COLS]=true
  check(broad.owned(0).size()>broad_before+25 and rows.size()>5 and cols.size()>5,"growth spreads broadly instead of narrow path")
+ broad=null
  var closewave=Sim.new();closewave.reset("Near click","63c9b1",1,true,42);closewave.establish(0,0)
  var close_target=int(closewave.border(0,-1)[0])
  check(closewave.start_front(0,close_target,75),"near frontier click starts wave")
  for i in range(3):closewave.expansion_step(3)
  check(closewave.cells[close_target].owner==0 and not closewave.player_fronts().is_empty(),"wave keeps naturally spreading after clicked point is claimed")
+ closewave=null
  # The displayed building effects must match the simulation.
  var economy=Sim.new();economy.reset("Facility test","63c9b1",1,true,53);economy.establish(0,0)
  var open=economy.owned(0).filter(func(id):return economy.cells[id].buildings.is_empty())
@@ -233,6 +241,7 @@ func run():
  check(economy.troop_capacity(0)-initial_cap==2200 and economy.troop_regen(0)-initial_regen==260,"civic and guard add listed soldier capacity and recruitment")
  check(economy.strength(0,guard_id)-original_defense==2 and economy.strength(0,guard_neighbor)-neighboring_defense==1,"garrison local and neighboring defense")
  check(economy.neutral_soldier_cost(0)==1,"neutral soldier cost")
+ economy=null
  var hq=Sim.new();hq.reset("HQ test","21d4b4",1,true,77);hq.establish(0,0)
  var hq_cash=hq.income(0).funds;var hq_cap=hq.troop_capacity(0);var hq_recruit=hq.troop_regen(0)
  var cash_before=int(hq.factions[0].funds)
@@ -276,14 +285,17 @@ func run():
  var big=turn_down.strongest_rival(0)
  turn_down.apply_decision(0,3,false)
  check(turn_down.upgrade_level(big,"industry")==1,"saying no can hand the strongest rival the prize")
+ turn_down=null
  var decision_save=Sim.new()
  check(decision_save.migrated_decision_index(4,"0.6")==1 and decision_save.migrated_decision_index(11,"0.6")==decision_save.DECISIONS.size() and decision_save.migrated_decision_index(3,"0.7")==3,"old saves map to the new decision list")
+ decision_save=null
  var cap=story.troop_capacity(0);story.factions[0].tech.barracks=1
  check(story.troop_capacity(0)>cap,"housing decision raises capacity")
  var regen=story.troop_regen(0);story.factions[0].tech.recruit=1
  check(story.troop_regen(0)>regen,"recruitment decision raises recruiting")
  var saved_story=Sim.new()
  check(saved_story.restore(JSON.parse_string(JSON.stringify(story.snapshot()))) and saved_story.factions[0].decision_index==story.factions[0].decision_index and saved_story.upgrade_level(0,"logistics")==1,"decisions survive save")
+ story=null;saved_story=null
  # Neutral local groups defend their land and are absorbed when it is all taken.
  var tribal=Sim.new();tribal.reset("Tribes","63c9b1",1,true,77);tribal.establish(0,0)
  var edge=int(tribal.border(0,-1)[0]);var group=tribal.tribe_at(edge)
@@ -295,6 +307,7 @@ func run():
  check(int(tribal.tribes[group].troops)>0,"groups slowly rebuild defenders")
  var tribe_save=Sim.new()
  check(tribe_save.restore(JSON.parse_string(JSON.stringify(tribal.snapshot()))) and int(tribe_save.tribes[group].troops)==int(tribal.tribes[group].troops) and int(tribe_save.tribes[group].cells)==int(tribal.tribes[group].cells),"group strength survives save")
+ tribal=null;tribe_save=null
  # Negotiations: offers, counter-offers and AI demands.
  var talk=Sim.new();talk.reset("Talk","63c9b1",1,false,21);talk.establish(0,0);talk.day=20
  talk.factions[0].funds=3000;talk.set_rel(0,3,"neutral",40)
@@ -313,6 +326,7 @@ func run():
  check(talk.answer_demand(7,false) and talk.relations[7][0].status=="war","refusing tribute means war")
  var saved_talk=Sim.new();talk.make_demand(2,"tribute",200)
  check(saved_talk.restore(JSON.parse_string(JSON.stringify(talk.snapshot()))) and saved_talk.demands.has(2),"demands survive save")
+ talk=null;saved_talk=null
  # Player-made alliances, with reasons for accepting or refusing.
  var pact=Sim.new();pact.reset("Pact","63c9b1",1,true,64);pact.establish(0,0)
  pact.factions[0].funds=2000
@@ -333,6 +347,7 @@ func run():
  var with_allies=pact.income(0).funds
  var pact_save=Sim.new()
  check(pact_save.restore(JSON.parse_string(JSON.stringify(pact.snapshot()))) and pact_save.alliance_name(0)=="Northern League" and pact_save.allies(0).size()==2,"alliances survive save")
+ pact_save=null
  check(pact.leave_alliance(0) and pact.relations[0][3].status=="neutral" and pact.relations[3][5].status=="accord","leaving keeps the others together")
  check(pact.income(0).funds==with_allies-2*pact.ALLY_INCOME,"ally income stops after leaving")
  pact.set_rel(0,4,"war",10);pact.set_rel(0,6,"neutral",95)
@@ -360,23 +375,28 @@ func run():
  var v06m=Sim.new()
  check(v06m.restore(v06) and v06m.building_count(0,"civic")==1 and v06m.world.sectors[int(v06m.factions[0].hq)].center.distance_to(v06_expect)<6.0,"migrate v0.6.0 map without moving the HQ")
  check(v06m.alliance_name(0)==pact.alliance_name(0),"v0.6.0 alliances survive migration")
+ migration=null;v06m=null
  # Harder difficulties are stricter in diplomacy and give rivals more soldiers.
  var easy=Sim.new();easy.reset("E","63c9b1",0,true,70)
  var brutal=Sim.new();brutal.reset("B","63c9b1",3,true,70)
  check(brutal.factions[1].troops>easy.factions[1].troops,"brutal rivals start with more soldiers")
  brutal.set_rel(0,2,"neutral",62);easy.set_rel(0,2,"neutral",62)
  check(easy.alliance_terms(2,0).score>brutal.alliance_terms(2,0).score,"brutal nations are harder to win over")
+ easy=null
  check(brutal.alliance_terms(2,0).reasons.any(func(r):return str(r).contains("brutal")),"difficulty shown as a reason")
+ brutal=null
  # Old saves only had pairwise accords; they become alliances.
  var old_pact=JSON.parse_string(JSON.stringify(pact.snapshot()));old_pact.erase("alliances")
  var old_pact_sim=Sim.new()
  check(old_pact_sim.restore(old_pact) and old_pact_sim.alliance_of(3)>=0 and old_pact_sim.alliance_of(3)==old_pact_sim.alliance_of(5),"legacy accords become alliances")
+ old_pact_sim=null
  # v0.5.0 saves (264x168 over the same area) move to the finer grid without shifting.
  var v05=JSON.parse_string(JSON.stringify(ftest.snapshot()))
  v05.version="0.4";v05.grid_cols=264;v05.grid_rows=168;v05.cells=[];v05.fronts=[]
  var v05_hq=80*264+100
  var v05_pos=Vector2(100.5/264*1800.0,80.5/168*1140.0)
  var v05_expect=pact.world.geo(pact.world.MID_LAND.position.x+v05_pos.x/1800.0*pact.world.MID_LAND.size.x,pact.world.MID_LAND.end.y-v05_pos.y/1140.0*pact.world.MID_LAND.size.y)
+ pact=null
  for id in range(264*168):
   var owner=0 if id in [v05_hq,v05_hq+1,v05_hq+264,v05_hq+265] else -1
   v05.cells.append({"owner":owner,"buildings":["industry"] if id==v05_hq else [],"positions":[[v05_pos.x,v05_pos.y]] if id==v05_hq else [],"job":{},"contest":{},"settle_until":0})
@@ -386,6 +406,7 @@ func run():
  var v05_new_hq=int(v05m.factions[0].hq)
  check(v05m.cells[v05_new_hq].owner==0 and v05m.building_count(0,"industry")==1 and v05m.world.sectors[v05_new_hq].center.distance_to(v05_expect)<7.0,"v0.5 HQ and building stay in place")
  check(v05m.owned(0).size()>=3,"v0.5 territory carries over to the wider map")
+ v05m=null
  # --- Made-up world: water is a real barrier, Ports carry soldiers by boat ---
  var ws2=Sim.new()
  ws2.reset("Isle Test","#3a7bd5",1,false,4242,"world")
@@ -426,11 +447,41 @@ func run():
  check(wload.restore(JSON.parse_string(JSON.stringify(wsave))) and wload.map_kind=="world" and wload.cells[shore].owner==0 and wload.building_count(0,"port")==1,"world save loads back")
  var cload=Sim.new();cload.reset("Classic","#3a7bd5",1,false,4242,"world")
  check(cload.restore(JSON.parse_string(JSON.stringify(ftest.snapshot()))) and cload.map_kind=="capital","classic saves load on the classic map")
+ ftest=null
+ # Alliance win needs you to lead the alliance (be its biggest member).
+ var lead=Sim.new();lead.reset("Lead","#3a7bd5",1,false,77,"capital");lead.establish(0,0)
+ check(lead.leads_alliance(0),"alone you lead yourself")
+ var big_ally=1
+ lead.factions[0].funds=10000;lead.found_alliance(0,"Test Pact");lead.join_alliance(big_ally,lead.alliance_of(0))
+ check(lead.allies(0).has(big_ally),"ally joined the test alliance")
+ for c in range(4000):
+  if int(lead.cells[c].owner)==-1:lead.change_owner(c,big_ally)
+ check(not lead.leads_alliance(0),"a bigger ally means you don't lead the alliance")
+ # Jammer: a nation can't be jammed again right after a jam ends.
+ var jam=Sim.new();jam.reset("Jam","#3a7bd5",1,false,78,"capital");jam.establish(0,0)
+ jam.day=jam.OPENING_TRUCE+1;jam.factions[0].funds=100000
+ var jam_cell=-1
+ for c in range(jam.cells.size()):
+  if int(jam.cells[c].owner)==1 and int(jam.factions[1].hq)!=c:jam_cell=c;break
+ check(jam.use_weapon(0,"jammer",jam_cell),"first jam works")
+ jam.day=int(jam.factions[1].jammed_until)+2
+ check(not jam.weapon_issue(0,"jammer",jam_cell).is_empty(),"no jamming again right after a jam ends")
+ jam.day=int(jam.factions[1].jammed_until)+jam.JAM_IMMUNITY_DAYS+1
+ check(jam.weapon_issue(0,"jammer",jam_cell).is_empty(),"jamming works again after the cooldown")
+ # Rival turns can be spread over frames (the real game does this).
+ var spread=Sim.new();spread.spread_ai=true;spread.reset("Spread","#3a7bd5",1,false,79,"capital");spread.establish(0,0)
+ spread.tick(false)
+ check(not spread.ai_queue.is_empty(),"rival turns wait in a queue")
+ for i in range(10):spread.run_queued_ai(1)
+ check(spread.ai_queue.is_empty(),"queued rival turns all run")
+ # Free the big test worlds before the screen test (each holds a whole map).
+ ws2=null;wload=null;cload=null;lead=null;jam=null;spread=null
  # Instantiate the real scene and exercise UI path, all tabs and drawing.
  var main=load("res://main.tscn").instantiate()
  root.add_child(main)
  await process_frame
  check(main.sim.map_kind=="world","new games start on the made-up world")
+ check(main.sim.spread_ai,"the real game spreads rival turns over frames")
  main.close_overlay()
  # The rest of this screen test uses the classic map, where cell 0 is land.
  main.sim.reset("Capital Republic",main.colors[0],1,false,4242,"capital")
@@ -502,6 +553,7 @@ func run():
  main.show_building_guide()
  check(main.tab=="buildings" and main.right_panel.visible,"building guide available")
  check(main.shop_cards.size()==main.sim.WEAPON_ORDER.size(),"shop lists every item")
+ sim=null
  main.toggle_shop()
  check(main.shop_panel.visible,"shop opens")
  main.toggle_shop()

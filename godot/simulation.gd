@@ -51,6 +51,7 @@ const WEAPONS={
  "satellite":{"name":"Satellite Beam","icon":"O","cost":9000,"radius":4.0,"loss":0.2,"bite":4,"wreck":true,"air":true,"short":"Destroys buildings","detail":"A fictional orbital beam: −20% of the target's ready soldiers and destroys every building in a 4 km circle."},
  "kinetic":{"name":"Kinetic Strike","icon":"K","cost":15000,"radius":9.0,"loss":0.28,"bite":9,"wreck":true,"air":true,"short":"Biggest strike","detail":"A fictional heavy strike from orbit: −28% of the target's ready soldiers, destroys buildings in a 9 km circle and takes a big bite of border land."}
 }
+const JAM_IMMUNITY_DAYS=6 # after a jam ends, the nation can't be jammed again for this many days
 const WEAPON_ORDER=["jammer","salvo","reinforce","artillery","airstrike","naval","satellite","kinetic"]
 # Research is now a series of yes/no decisions that pop up during the story.
 # "yes" names the upgrade a Yes buys; "trust" changes trust with every government.
@@ -110,6 +111,15 @@ var next_alliance_id=1
 var peace_offers:Dictionary={}
 # AI demands to the player: nation -> {"kind":"tribute"|"surrender","amount":dollars,"until":day}
 var last_attack_on_player:Dictionary={}
+# The real game sets spread_ai so each rival's daily turn runs in its own frame
+# (run_queued_ai), avoiding a freeze when every big nation thinks at once.
+var spread_ai=false
+var ai_queue:Array=[]
+func run_queued_ai(count:int=1):
+ for i in range(count):
+  if ai_queue.is_empty() or not ending.is_empty():ai_queue.clear();return
+  var n=int(ai_queue.pop_front())
+  if n<faction_count() and not owned(n).is_empty():ai(n)
 var last_strike:Dictionary={}
 # Neutral local groups: troops and remaining land, indexed like world.tribes.
 var tribes:Array=[]
@@ -212,6 +222,7 @@ func faction_count()->int:return factions.size()
 func zero_credits()->Array:
  var values:Array=[];values.resize(faction_count());values.fill(0.0);return values
 func reset_caches():
+ ai_queue.clear()
  owned_cache=[];frontier_cache=[];center_sums=[];unsettled_by_faction=[]
  for n in range(maxi(FACTIONS.size(),faction_count())):
   owned_cache.append([]);frontier_cache.append({});center_sums.append(Vector2.ZERO);unsettled_by_faction.append(0)
@@ -991,6 +1002,7 @@ func weapon_issue(n:int,kind:String,id:int=-1)->String:
  if target<0 or target==n:return "Aim at a rival nation's land."
  if relations[n][target].status=="accord":return "%s is your ally." % factions[target].name
  if day<=OPENING_TRUCE:return "Opening truce: strikes unlock on day %d." % (OPENING_TRUCE+1)
+ if kind=="jammer" and int(factions[target].get("jammed_until",-99))+JAM_IMMUNITY_DAYS>day:return "%s's signals recover first: it can be jammed again on day %d." % [factions[target].name,int(factions[target].jammed_until)+JAM_IMMUNITY_DAYS+1]
  if kind=="airstrike" and nearest_building_km(n,"airfield",id)>float(w.reach_km):return "Out of range: build an Airfield closer to the target."
  if w.get("coastal",false) and not world.near_water(id,km(6.0)):return "Naval Groups only reach land near the coast." if map_kind=="world" else "Naval Groups only reach land within 6 km of a big river or the bay."
  return ""
@@ -1172,12 +1184,18 @@ func check_end():
  if not founded:return
  if owned(0).is_empty():ending="Government in exile"
  elif not sandbox and territory_percent(0)>=50.0:ending="Regional leadership"
- elif not sandbox and day>=35 and allies(0).size()>=3 and alliance_territory_percent(0)>=50.0:ending="The new accord"
+ elif not sandbox and day>=35 and allies(0).size()>=3 and alliance_territory_percent(0)>=50.0 and leads_alliance(0):ending="The new accord"
  elif not sandbox and day>=CAMPAIGN_LIMIT:
   ending="Regional leadership" if score(0)>=range(1,faction_count()).map(func(i):return score(i)).max() else "A divided region"
+func leads_alliance(n:int)->bool:
+ # "Lead an alliance": you must hold at least as much land as every ally.
+ var mine=territory_percent(n)
+ for k in allies(n):
+  if territory_percent(k)>mine:return false
+ return mine>0.0
 func goal_text()->String:
  if sandbox:return "Sandbox: no time limit. Grow as large as you like."
- return "How to win: control half of the map, or lead an alliance of 4+ nations that together holds half the map (from day 35). Otherwise the biggest score on day %d wins." % CAMPAIGN_LIMIT
+ return "How to win: control half of the map, or lead an alliance of 4+ nations that together holds half the map, as its biggest member (from day 35). Otherwise the biggest score on day %d wins." % CAMPAIGN_LIMIT
 func leader()->int:
  var best=-1
  for k in range(faction_count()):
@@ -1245,7 +1263,9 @@ func tick(recruit_daily:bool=true):
      change_owner(id,a);c.settle_until=day+4;mark_settling(id);c.job={};dispatch(factions[a].name+" secured a disputed sector.")
   if c.buildings.is_empty() and c.job.is_empty() and c.contest.is_empty() and (int(c.owner)<0 or int(factions[int(c.owner)].hq)!=id):facility_points.erase(id)
  for n in range(1,faction_count()):
-  if (day+n)%[2,1,1,1][difficulty]==0:ai(n)
+  if (day+n)%[2,1,1,1][difficulty]==0:
+   if spread_ai:ai_queue.append(n)
+   else:ai(n)
  var conflicts=0;var accords=0;var stocks=0
  for i in range(faction_count()):
   stocks+=factions[i].stock

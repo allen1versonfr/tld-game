@@ -151,6 +151,7 @@ func short_number(value:int)->String:
 func _ready():
  theme=theme_make()
  sound=Sound.new();add_child(sound)
+ sim.spread_ai=true # rivals think in separate frames, so the game never freezes on a new day
  sim.reset("Capital Republic",colors[0],1,false,Time.get_ticks_msec(),"world")
  # v0.7: the map fills the window; everything else floats over it in small boxes.
  map_panel=PanelContainer.new();map_panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new());map_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);add_child(map_panel)
@@ -956,6 +957,7 @@ func _process(delta:float):
   while expand_accumulator>=EXPANSION_PULSE and pulses<8:
    expand_accumulator-=EXPANSION_PULSE;pulses+=1
    sim.expansion_step(3)
+   sim.run_queued_ai(1)
    sim.recruit_step(EXPANSION_PULSE/DAY_DURATION)
    sim.cash_step(EXPANSION_PULSE/DAY_DURATION)
   if int(sim.stats.claims)+int(sim.stats.contests)>prior_claims:sound.cue("spread")
